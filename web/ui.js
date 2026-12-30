@@ -1,4 +1,5 @@
 import {tr,language,readLanguage,languagePicker,locale,setLanguage,translatedError,groupTitle,diffHeading} from './i18n.js'
+import {createScreenshots,outdated} from './screenshots.js'
 import {terrain} from './terrain.js'
 import {pickPull,pullInfo} from './pulls.js'
 import {createClaudeLogin} from './login.js'
@@ -232,7 +233,7 @@ function topbar(){
       ${doc.pull?btn('pullInfo',icon('arrow-right')+'<span>'+basis+'</span>','pr-status',tr('PR-details')):btn('base',icon('git-compare-arrows')+`<span>${tr('Basis ')}<b>`+basis+'</b></span>'+icon('chevron-down'),'base',tr('Vergelijkingsbasis kiezen · ')+doc.base)}
       ${btn('pulls',icon('git-pull-request')+'<span>PR</span>','pull-open',tr('Pull request openen'))}
       <div class="spacer"></div>${busyText()}${stopPull}
-      ${[tr('AI-analyse'),tr('Agent bezig'),tr('Uitleg ophalen'),tr('AI-controle'),tr('Controles uitvoeren')].includes(job)?btn('stop',icon('square')+tr('Stop'),'abort'):''}
+      ${[tr('AI-analyse'),tr('Agent bezig'),tr('Uitleg ophalen'),tr('Visual maken'),tr('AI-controle'),tr('Controles uitvoeren')].includes(job)?btn('stop',icon('square')+tr('Stop'),'abort'):''}
       ${btn('desk:home',icon('layout-dashboard')+`<span>${tr('Overzicht')}</span>`,'open-desk',tr('Reviewoverzicht'))}
       ${ico('reload','refresh-cw',tr('Review vernieuwen (R)'))}${settings()}
       <div class="line"></div>${btn('chat',icon('panel-right')+`<span>${tr('Chat')}</span>`,'chat-toggle',tr('Chat tonen of verbergen'))}`
@@ -403,14 +404,40 @@ function testsView(g,data){
     ${tests.map(h=>`<details><summary>${icon('flask-conical')} ${esc(h.path)}:${h.line}${icon('chevron-down')}</summary>${codeLines(h)}</details>`).join('')}
     ${data.error?esc(data.error):''}${btn('askTests',tr('Vraag om een testvoorstel ')+icon('arrow-up-right'),'outline')}`
 }
+let visualPending
+const screenshots=createScreenshots({btn,icon,esc,report,status(button,g,images){
+  button.innerHTML=icon('panels-top-left')+tr('Visuals')+visualStatus(g,images)
+  iconize()
+}})
+function visualStatus(g,images=[]){
+  if(!g.visual&&!images.length)return ''
+  const fresh=![g.visual,...images].some(item=>item&&outdated(doc,g,item))
+  return '<span class="badge '+(fresh?'green':'warn')+'">'+icon(fresh?'circle-check':'triangle-alert')+(fresh?tr('Actueel'):tr('Verouderd'))+'</span>'
+}
+function visualsView(g){
+  const v=g.visual,d=v?.diagram
+  const flow=(title,steps)=>'<section><h3>'+title+'</h3><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol></section>'
+  const action=visualPending===g.id?busyText()+btn('stop',tr('Stop'),'outline'):
+    btn('visual',icon(v?'refresh-cw':'workflow')+(v?tr('Visual vernieuwen'):tr('Visual aanvragen')),'primary')
+  const controls='<div class="row">'+action+'<small>'+name(provider)+tr(' · Alleen lezen')+'</small></div>'
+  if(!v)return '<div class="emptybox">'+icon('workflow')+'<b>'+tr('Vergelijk het gedrag voor en na deze wijziging.')+'</b>'+controls+'</div>'
+  const stale=outdated(doc,g,v)
+  return '<div class="visual">'+controls+visualStatus(g)+
+    (stale?'<p class="warning">'+icon('triangle-alert')+tr('De vergelijking of selectie is gewijzigd sinds dit schema werd gemaakt.')+'</p>':'')+
+    '<p class="muted">'+name(v.provider)+' · '+new Date(v.time).toLocaleString(locale())+' · '+tr('AI-schema op basis van de code. De toepassing is niet uitgevoerd.')+'</p>'+
+    '<div class="scenario">'+esc(d.scenario)+'</div><div class="flows">'+flow(tr('Voorheen'),d.before)+flow(tr('Nu'),d.after)+'</div>'+
+    '<h3>'+tr('Waar moet je op letten?')+'</h3><p>'+esc(d.check)+'</p></div>'
+}
 function panel(){
   const g=selected()
   if(!g||!$('.panel'))return
   const el=$('.panel')
   if(g.blocked)el.innerHTML='<div class="emptybox">'+icon('shield-alert')+`<b>${tr('Handmatige controle nodig')}</b>`+esc(g.paths[0])+`<p>${tr('Deze wijziging is niet ingelezen en kan hier niet worden goedgekeurd.')}</p></div>`
+  else if(tab==='visuals')el.innerHTML=visualsView(g)+screenshots.markup()
   else if(tab==='code')codeView.show(el,doc,g)
   else el.innerHTML=tab==='tests'?testsView(g,evidence(g)):diagram(g,evidence(g))
   iconize()
+  screenshots.load(doc,g,$('[data-act="tab:visuals"]'))
 }
 function review(){
   describe()
@@ -437,7 +464,7 @@ function review(){
     return
   }
   const done=all.every(t=>t.done||t.blocked),hasNext=visible().some(i=>i!==at&&!all[i].done&&!all[i].blocked)
-  const tabs=[['impact','workflow','Impact'],['code','code-xml','Code'],['tests','flask-conical',tr('Tests')]]
+  const tabs=[['impact','workflow','Impact'],['code','code-xml','Code'],['tests','flask-conical',tr('Tests')],['visuals','panels-top-left',tr('Visuals')+visualStatus(g)]]
   const tag=g.done?'<span class="badge green">'+icon('check')+`${tr('Goedgekeurd')}</span>`:g.flag?'<span class="badge warn">'+icon('triangle-alert')+esc(tr(g.flag))+'</span>':''
   const detail=g.partial?tr('Deel van dit onderdeel · ')+blocks(g.ids.length):g.ai?esc(g.summary):g.paths.length>1?files(g.paths.length):tab==='tests'?esc(g.paths[0]):''
   const pending=g.ids.length-g.checked
@@ -971,6 +998,27 @@ function revealExplanation(token){
   const inset=($('.code-tools')?.offsetHeight||0)+12
   if(gap<inset||gap>scroll.clientHeight*.46)scroll.scrollTop+=gap-inset
 }
+async function requestVisual(){
+  const group=selected()
+  if(!group||group.blocked||busy())return
+  if(!config.available[provider])return notice(name(provider)+tr(' is niet geïnstalleerd. Kies een beschikbare agent.'),true)
+  visualPending=group.id
+  job=tr('Visual maken')
+  topbar();panel()
+  try{
+    const reply=await api('explain',{id:group.id,visual:true})
+    bindDrafts(drafts,doc,reply,provider)
+    Object.assign(doc,{sessions:reply.sessions,sessionLabels:reply.sessionLabels})
+    group.visual=reply.visual
+    conversation.checked=0
+  }finally{
+    visualPending=undefined
+    job=''
+    topbar();chat()
+    if(tab==='visuals'){review();returnFocus('visual')}
+    else if(selected()===group)screenshots.load(doc,group,$('[data-act="tab:visuals"]'))
+  }
+}
 async function explain(token){
   const target=explanationTarget(doc,selected(),token)
   if(!target||busy())return
@@ -1172,6 +1220,8 @@ async function act(action,source){
       node=(Math.floor(node/3)+i+Math.ceil(count/3))%Math.ceil(count/3)*3;panel();break
     }
     case 'next':next();break
+    case 'capture':case 'upload':case 'removeShot':case 'zoom':return screenshots.action(a,k,doc,selected())
+    case 'visual':return requestVisual()
     case 'explain':return explain(k)
     case 'hideExplanation':case 'askExplanation':case 'editExplanation':case 'acceptExplanation':
       return useExplanation(a,k)

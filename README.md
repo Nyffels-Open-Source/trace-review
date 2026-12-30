@@ -42,6 +42,14 @@ Use `Ctrl+T` for another review and `Ctrl+Tab` to switch. Two tabs on the same w
 
 [See the review overview](docs/reviewoverzicht.png) · [See an inline explanation](docs/mappen-en-uitleg.png)
 
+## Compare behaviour visually
+
+Choose **Visuals → Request visual** to send the selected item’s visible changes and limited impact context to your read-only agent. The diagram compares one scenario before and after the change. It is an AI interpretation, not a screenshot or a test run.
+
+**Up to date** requires the same blocks and Git comparison. Even edits elsewhere can mark the diagram **Out of date**. Use **Refresh visual** to replace it. Trace stores up to 40 diagrams locally per comparison. Regrouping or filtering can prevent a match.
+
+Under **Screenshots**, capture a window or choose an image separately for **Before** and **Now**. Open the correct version yourself and check for sensitive content. Images stay in the local WebView profile. Trace tracks code changes since each image was added and cannot verify the version shown. Any stale image or diagram marks the tab **Out of date**.
+
 ## Ask your coding agent
 
 Install and sign in to the local **Codex** or **Claude Code** CLI. Restart Trace after installing a CLI. Choose **Chat → Choose session** to continue an existing conversation, or use **Explain this block** to ask about a change directly in the diff.

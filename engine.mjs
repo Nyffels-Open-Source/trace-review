@@ -16,7 +16,7 @@ import {deskActions,fresh,work} from './lib/desk.mjs'
 import {store,approve,view,projectKey} from './lib/store.mjs'
 import {sameDir,sessionId} from './lib/sessions.mjs'
 import {localProjects,sessionProjects} from './lib/projects.mjs'
-import {explanationPrompt,readExplanation} from './lib/explain.mjs'
+import {explanationPrompt,readExplanation,readVisual} from './lib/explain.mjs'
 import {agent,available,promptFor,planPrompt,readPlan,claudeLogin} from './lib/agents.mjs'
 
 function ensure(condition,reason){if(!condition)throw Error(reason)}
@@ -287,15 +287,17 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       const standalone=route==='chat'&&b.withoutDiff===true&&!b.hunk&&!!state.sessions[b.provider]
       ensure(standalone||group&&!group.blocked,'Geen leesbaar onderdeel geselecteerd.')
       if(route==='explain'){
+        const visual=b.visual===true
+        ensure(!visual||b.hunk===undefined,'Kies een leesbaar blok uit dit onderdeel.')
         const parts=b.hunk===undefined?chosen:chosen.filter(h=>h.id===b.hunk)
         ensure(parts.length&&parts.every(h=>!h.omitted),'Kies een leesbaar blok uit dit onderdeel.')
         const context=await inspectImpact(doc,parts).catch(()=>null)
         ensure(!signal.aborted,'Uitleg gestopt.')
         const session=state.sessions[b.provider]
         const result=await invoke(b.provider,root,{session,sessionDir:state.sessionDirs?.[b.provider],edit:false,
-          prompt:explanationPrompt(parts,context,b.hunk!==undefined,new Set(doc.files.map(f=>f.path)),b.language)},signal)
+          prompt:explanationPrompt(parts,context,b.hunk!==undefined,new Set(doc.files.map(f=>f.path)),b.language,visual)},signal)
         ensure(!signal.aborted,'Uitleg gestopt.')
-        const explanation=readExplanation(result.answer)
+        const explanation=visual?readVisual(result.answer):readExplanation(result.answer)
         if((await collect(root,base,doc.pull)).revision!==doc.revision)throw staleReview('De code is gewijzigd. Vernieuw eerst je review.')
         ensure(!signal.aborted,'Uitleg gestopt.')
         const fresh=storage.get(doc)
@@ -304,10 +306,17 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
           fresh.sessions[b.provider]=result.session
           if(doc.pull){fresh.sessionDirs??={};fresh.sessionDirs[b.provider]=root}
           fresh.sessionLabels??={}
-          fresh.sessionLabels[b.provider]='Uitleg · '+group.title
+          fresh.sessionLabels[b.provider]=(visual?'Visual · ':'Uitleg · ')+group.title
+        }
+        if(visual){
+          const entry={id:group.id,paths:group.paths,title:group.title,revision:doc.revision,provider:b.provider,
+            time:Date.now(),diagram:explanation}
+          fresh.visuals=[entry,...(fresh.visuals||[]).filter(v=>v.id!==group.id)].slice(0,40)
+        }
+        if(visual||!session&&result.session){
           storage.put(doc,fresh)
         }
-        return {explanation,sessions:fresh.sessions,sessionLabels:fresh.sessionLabels||{}}
+        return {explanation,visual:visual?fresh.visuals[0]:undefined,sessions:fresh.sessions,sessionLabels:fresh.sessionLabels||{}}
       }
       const q=String(b.question||'').trim()
       ensure(q&&q.length<=8000,'Schrijf een vraag van maximaal 8000 tekens.')

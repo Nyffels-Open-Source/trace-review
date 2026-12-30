@@ -87,6 +87,14 @@ De lijst opent standaard in **Mappen**. Klik op een map om ze open of dicht te k
 
 Met **Functionele wijzigingen** zie je dezelfde review per onderdeel. Trace onthoudt de laatste weergave. Bij het wisselen blijven je selectie, de goedgekeurde blokken en de voortgang van de review behouden. Eén onderdeel kan meerdere bestanden omvatten. De knop onderaan keurt het hele onderdeel goed. Met **Blok goedkeuren** beperk je je beslissing tot het getoonde diffblok.
 
+## Visuals
+
+Open **Visuals → Visual aanvragen** bij een onderdeel. De gekozen agent krijgt de zichtbare diffblokken van dat onderdeel en beperkte impactinformatie in leesmodus. Je ziet één scenario met het eerdere en nieuwe gedrag naast elkaar en een controle die je zelf kunt uitvoeren. Het schema is een AI-inschatting, geen screenshot of testresultaat.
+
+**Actueel** betekent dat de blokken en de Git-vergelijking overeenkomen. Ook een wijziging in een ander bestand maakt het schema **Verouderd**. Kies **Visual vernieuwen** om het te vervangen. Bij een mislukte aanvraag blijft het vorige schema bewaard. Trace bewaart maximaal 40 schema’s per vergelijking in de lokale reviewdatabase. Bij een andere groepering of selectie kan een schema niet meer bij het onderdeel passen.
+
+Onder **Screenshots** kun je voor **Voorheen** en **Nu** apart een venster vastleggen of een PNG, JPEG of WebP kiezen. Open zelf de juiste versie en controleer het beeld op gevoelige gegevens. Trace neemt één beeld op en stopt het delen. Klik op een beeld om het te vergroten. De beelden blijven lokaal in het WebView-profiel en gaan niet naar de agent. De status vergelijkt de code sinds het toevoegen. Trace kan niet vaststellen welke versie op een screenshot staat. De tab toont **Verouderd** zodra één beeld of het schema achterloopt.
+
 ## Uitleg bij de code
 
 Kies **Leg wijziging uit** voor het hele geselecteerde onderdeel, ook als je maar één bestand ziet. **Leg dit blok uit** behandelt alleen het bijbehorende diffblok. Beide werken in **Impact** en **Code**. Eén klik verstuurt de geselecteerde diff en een beperkte lijst met vindplaatsen naar de gekozen agent in leesmodus. De app gebruikt de gekoppelde sessie of start er één voor je eerste vraag. Het antwoord verschijnt bij de code, met het eerdere en nieuwe gedrag, concrete verwijzingen, mogelijke gevolgen en een zinvolle controle. Een agent kan zich vergissen.
