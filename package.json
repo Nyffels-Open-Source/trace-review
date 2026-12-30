@@ -1,0 +1,22 @@
+{
+  "name": "trace-review",
+  "version": "0.2.0",
+  "description": "Review AI-generated code one change at a time. Trace the impact of local Git changes and GitHub or Azure DevOps pull requests on Windows, with optional Codex and Claude Code support.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node desktop/build.mjs",
+    "start": "dist\\Trace.exe",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "6.0.1",
+    "diff": "10.0.1",
+    "lucide": "1.96.0",
+    "typescript": "5.9.3"
+  }
+}

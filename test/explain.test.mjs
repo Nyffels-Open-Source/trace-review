@@ -1,0 +1,136 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtemp,realpath,writeFile,readFile,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {git} from '../lib/git.mjs'
+import {start} from '../engine.mjs'
+import {readExplanation} from '../lib/explain.mjs'
+import {claudeError} from '../lib/agents.mjs'
+import {explanationTarget,createExplanations} from '../web/explain.js'
+
+const answer={before:'Drempel 75.',after:'Drempel 50.',evidence:'checkout gebruikt deliveryFee.',possible:'Sommige kopers betalen minder.',check:'Controleer 49 en 50.'}
+const id='40000000-0000-4000-8000-000000000001'
+test('Claude login errors explain the recovery step without forwarding the auth response',()=>{
+  assert.match(claudeError('Failed to authenticate: OAuth session expired and could not be refreshed'),/Meld je opnieuw aan/)
+  assert.equal(claudeError('Onderbroken'),'Onderbroken')
+})
+async function repo(t){
+  const root=await realpath(await mkdtemp(join(tmpdir(),'trace-explain-')))
+  const put=(name,data)=>writeFile(join(root,name),data)
+  await git(root,['init','-q'])
+  await put('delivery.ts','export function deliveryFee(x: number){return x >= 75 ? 0 : 4}\n')
+  await put('checkout.ts',"import { deliveryFee } from './delivery'\nexport function checkout(total: number){return total + deliveryFee(total)}\n")
+  await git(root,['add','--all'])
+  const code='export function deliveryFee(x: number){return x >= 50 ? 0 : 4}\n'
+  await put('delivery.ts',code)
+  await put('price.ts','export const price = 3\n')
+  const calls=[]
+  let work=async()=>({answer:JSON.stringify(answer),session:id})
+  const service=await start({dbPath:':memory:',invoke:async(provider,dir,request,signal)=>{
+    if(request.list)return [{id,label:'Levering'}]
+    if(request.analysis)return {answer:'{"groups":[{"title":"Verzending","summary":"Bedrag","ids":[0,1]}]}'}
+    calls.push({provider,request})
+    return work(signal)
+  }})
+  t.after(async()=>{service.close();await rm(root,{recursive:true,force:true})})
+  const init=await service.api('open',{root,base:':index'})
+  const ctx={root,base:init.base,branch:init.branch,revision:init.revision,provider:'codex'}
+  const doc=await service.api('plan',ctx)
+  assert.equal(doc.groups[0].ids.length,2)
+  const call=(route,data={})=>service.api(route,{...ctx,id:doc.groups[0].id,...data})
+  return {root,put,code,doc,calls,call,setWork:fn=>work=fn}
+}
+
+test('whole explanation uses linked provider, only reads, includes callers and never approves or submits a custom edit',async t=>{
+  const {root,doc,calls,call,code}=await repo(t)
+  const before=await git(root,['status','--porcelain'])
+  await call('sessions')
+  await call('link',{session:id})
+  const result=await call('explain',{edit:true,question:'arbitrary-edit-instruction'})
+  assert.deepEqual(result.explanation,answer)
+  assert.equal(calls.length,1)
+  const {provider,request}=calls[0]
+  assert.equal(provider,'codex')
+  assert.equal(request.session,id)
+  assert.equal(request.edit,false)
+  assert.doesNotMatch(request.prompt,/arbitrary-edit-instruction/)
+  const payload=JSON.parse(request.prompt.split('\n').at(-1))
+  assert.equal(payload.diff.length,2)
+  assert.ok(payload.verwijzingen.some(r=>r.path==='checkout.ts'&&r.source==='TypeScript'&&r.use.includes('deliveryFee(total)')))
+  assert.equal(await readFile(join(root,'delivery.ts'),'utf8'),code)
+  assert.equal(await git(root,['status','--porcelain']),before)
+  const after=await call('open')
+  assert.deepEqual(after.approved,doc.approved)
+  assert.deepEqual(after.messages,[])
+  assert.equal(after.sessionLabels.codex,'Levering')
+})
+
+test('block explanation sends exactly one hunk, reuses its session on follow-up and approval is separate',async t=>{
+  const {doc,calls,call}=await repo(t)
+  const hunk=doc.files.find(f=>f.path==='delivery.ts').hunks[0].id
+  await assert.rejects(call('explain',{hunk:'foreign'}),/leesbaar blok/)
+  await assert.rejects(call('explain',{id:'foreign'}),/leesbaar onderdeel/)
+  assert.equal(calls.length,0)
+  const result=await call('explain',{provider:'claude',hunk})
+  assert.equal(calls[0].provider,'claude')
+  assert.equal(calls[0].request.edit,false)
+  assert.equal(result.sessions.claude,id)
+  assert.deepEqual(JSON.parse(calls[0].request.prompt.split('\n').at(-1)).diff.map(h=>h.path),['delivery.ts'])
+  const chat=await call('chat',{provider:'claude',hunk,question:'En de grenswaarde?'})
+  assert.equal(calls[1].request.session,id)
+  assert.equal(calls[1].request.edit,false)
+  assert.doesNotMatch(calls[1].request.prompt,/price.ts/)
+  assert.deepEqual(chat.approved,[])
+  assert.deepEqual((await call('approve',{hunk})).approved,[hunk])
+})
+
+test('stale or cancelled explanations do not bind a new session or make any decisions',async t=>{
+  const {put,call,setWork}=await repo(t)
+  setWork(async()=>{
+    await call('stop')
+    return {answer:JSON.stringify(answer),session:id}
+  })
+  await assert.rejects(call('explain'),/gestopt/)
+  setWork(async()=>{
+    await put('price.ts','export const price = 4\n')
+    return {answer:JSON.stringify(answer),session:id}
+  })
+  await assert.rejects(call('explain'),/Vernieuw/)
+  const fresh=await call('open')
+  assert.deepEqual(fresh.sessions,{})
+  assert.deepEqual(fresh.approved,[])
+  assert.deepEqual(fresh.messages,[])
+})
+
+test('rendering separates scope, provider, session and revision, with no executable model markup',()=>{
+  const doc={root:'repo',base:'HEAD',branch:'main',revision:'a',sessions:{codex:id},approved:[],
+    files:[{path:'app.ts',hunks:[{id:'one'},{id:'two'}]}],groups:[
+      {id:'first',ids:['one'],paths:['app.ts']},{id:'second',ids:['two'],paths:['app.ts']}]}
+  const current=doc.groups[0],local=explanationTarget(doc,current,'one')
+  assert.equal(explanationTarget(doc,current,'two').group.id,'second')
+  assert.equal(explanationTarget(doc,current,'bad'),undefined)
+  const context={doc,current,provider:'codex'}
+  const escape=s=>s.replaceAll('<','&lt;')
+  const notes=createExplanations({getContext:()=>context,name:p=>p,icon:()=>'',esc:escape,message:escape,btn:(a,t)=>a+' '+t})
+  assert.match(notes.button(),/Leg wijziging uit/)
+  assert.match(notes.button('one'),/Leg dit blok uit/)
+  notes.save(local,{answer:{...answer,before:'<script>test</script>'}})
+  const html=notes.body('one')
+  assert.doesNotMatch(html,/<script>/)
+  for(const s of ['Wat verandert er?','Wat is de impact?','Waar moet je op letten?','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen','acceptExplanation:one Goedkeuren'])assert.ok(html.includes(s),s)
+  assert.equal(notes.body('all'),'')
+  assert.equal(notes.body('two'),'')
+  doc.approved=['one']
+  assert.doesNotMatch(notes.body('one'),/acceptExplanation/)
+  context.provider='claude'
+  assert.equal(notes.body('one'),'')
+  context.provider='codex'
+  doc.sessions.codex='different'
+  assert.equal(notes.body('one'),'')
+  doc.sessions.codex=id
+  doc.revision='b'
+  assert.equal(notes.body('one'),'')
+  assert.deepEqual(readExplanation('```json\n'+JSON.stringify(answer)+'\n```'),answer)
+  assert.throws(()=>readExplanation('{"before":"onvolledig"}'),/volledige uitleg/)
+})
