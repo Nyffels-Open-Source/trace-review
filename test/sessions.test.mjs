@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtemp,realpath,mkdir,writeFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join,parse} from 'node:path'
 import {claudeSessions,codexSessions,sameDir} from '../lib/sessions.mjs'
 import {filterSessions} from '../web/review.js'
 import {start} from '../engine.mjs'
@@ -62,7 +62,8 @@ async function fixture(t){
 }
 
 test('Codex hides stale index entries, archive paths and missing files across projects and searches',async t=>{
-  const home=await fixture(t),cwd=process.cwd()
+  // Search also matches the project path. A checkout name containing "3" would match the missing session.
+  const home=await fixture(t),cwd=join(parse(home).root,'example-project')
   const dir=join(home,'sessions','2026','12','29')
   const archive=join(home,'archived_sessions')
   await mkdir(dir,{recursive:true})
