@@ -94,7 +94,9 @@ export function createScreenshots({icon,esc,api,status}){
   async function capture(plan,root){
     const result=await api('capturePage',{plan,root})
     if(!result.png)return {error:result.error}
-    return {blob:new Blob([Uint8Array.fromBase64(result.png)],{type:'image/png'}),png:result.png}
+    // Node 24 and older WebView2 installations lack Uint8Array.fromBase64.
+    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(result.png):Uint8Array.from(atob(result.png),c=>c.charCodeAt(0))
+    return {blob:new Blob([bytes],{type:'image/png'}),png:result.png}
   }
   async function login(port){
     const job=current?.job
