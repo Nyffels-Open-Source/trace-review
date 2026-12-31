@@ -91,6 +91,11 @@ aside{background:var(--panel)}
 .queue-mode button:hover:not([aria-pressed=true]){color:var(--ink);background:var(--panel)}
 .tree-dir,.tree-file,.tree-part{display:flex;align-items:center;width:100%;text-align:left;justify-content:start;padding:0 13px 0 calc(9px + var(--level) * 11px);gap:5px;border-radius:0;font-size:13px}
 .tree-dir{min-height:32px;color:var(--dim);gap:6px}
+.dir-row{display:flex;align-items:center;padding-right:6px}
+.dir-row .tree-dir{min-width:0;flex:1;padding-right:6px}
+.dir-row .dir-visual{flex:none;color:var(--accent)}
+.tree-root{border-bottom:1px solid var(--line);color:var(--accent)}
+dialog:has(.folder-summary){width:min(840px,94vw);overflow-wrap:anywhere}
 .tree-dir svg.lucide:first-child,.branch-toggle svg.lucide{width:13px;height:13px}
 .tree-dir svg.lucide:not(:first-child){color:var(--accent)}
 .tree-dir small{margin:0 0 0 auto;font:11px var(--mono);flex-shrink:0}
@@ -100,6 +105,8 @@ aside{background:var(--panel)}
 .tree-pick,.tree-part{display:flex;align-items:center;text-align:left;justify-content:start;gap:8px;line-height:1.4;padding-block:7px;border-radius:0}
 .tree-pick{flex:1;padding-left:4px}
 .tree-pick svg.lucide,.tree-part svg.lucide{color:var(--dim);width:15px}
+.tree-pick svg.lucide-file-plus,ins{color:var(--green)}
+ins{text-decoration:none}
 .tree-pick span:first-of-type{flex:1}
 .tree-pick small{font-size:11.5px;margin:2px 0 0}
 .tree-pick .status,.tree-part .status{margin:0 0 0 auto}
@@ -423,8 +430,9 @@ dialog:has(.session-picker){width:min(590px,94vw);max-height:94dvh;padding:21px 
   :lang(fr) .code-settings button{padding-inline:5px}
 }
 #review nav{flex-wrap:wrap;row-gap:0}
-.screenshots{border-top:1px solid var(--line);margin:22px auto;padding-top:18px;max-width:1000px}
-.shot-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:12px}
+.screenshots{margin:0 auto;max-width:1000px}
+.screenshots .flows{margin-top:12px}
+.screenshots h3{overflow-wrap:anywhere}
 .shot-preview .zoom,.shot-preview canvas{display:block;width:100%;height:auto;cursor:zoom-in}
 .shot-preview .zoom{margin:8px 0;padding:0}
 .flows .expanded{grid-column:1/-1}
@@ -442,3 +450,9 @@ dialog:has(.session-picker){width:min(590px,94vw);max-height:94dvh;padding:21px 
 .flows li:last-child{font-weight:620}
 .flows section:last-child li:last-child{color:var(--accent);border-color:currentColor}
 @media(max-width:740px){.flows{grid-template-columns:1fr}}
+
+.tree-root.active,.dir-visual.active{background:var(--soft);color:var(--accent);font-weight:700}
+
+.shot-login{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:var(--wash);padding:16px;border:1px solid var(--line);border-radius:12px;margin-bottom:16px}
+.shot-login div{flex:1 1 270px}
+.shot-login p{margin:4px 0 0;color:var(--dim)}

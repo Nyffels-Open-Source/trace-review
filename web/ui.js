@@ -1,14 +1,14 @@
 import {tr,language,readLanguage,languagePicker,locale,setLanguage,translatedError,groupTitle,diffHeading} from './i18n.js'
-import {createScreenshots,outdated} from './screenshots.js'
+import {createScreenshots,outdated,hasVisualChanges} from './screenshots.js'
 import {terrain} from './terrain.js'
 import {pickPull,pullInfo} from './pulls.js'
 import {createClaudeLogin} from './login.js'
 import {createDesk,impactChains} from './desk.js'
 import {createCodeView} from './code.js'
 import {createExplanations,explanationTarget} from './explain.js'
-import {buildTree,revealPath,fileChoice,renderTree} from './tree.js'
+import {buildTree,revealPath,fileChoice,renderTree,folderSelection} from './tree.js'
 import {createRefresh,selectionAfterRefresh,recoverableDraft} from './refresh.js'
-import {fileLabel,filtered,moveIndex,groupRefs,draftId,emphasize,bindDrafts,codeRange,pickPreview} from './review.js'
+import {fileLabel,fileSuffix,oneSided,filtered,moveIndex,groupRefs,draftId,emphasize,bindDrafts,codeRange,pickPreview} from './review.js'
 import {projectList} from './sessions.js'
 import {mergePage,renderConversation} from './conversation.js'
 const $=q=>document.querySelector(q)
@@ -22,6 +22,7 @@ const short=p=>p.split(/[\\/]/).pop()
 const tally=(a,d)=>`<span class="add">+${fmt(a)}</span><span class="del">−${fmt(d)}</span>`
 const name=p=>p==='codex'?'Codex':'Claude Code'
 const iconize=()=>window.lucide.createIcons()
+let activeFolder,previousTab
 let treeMode=localStorage.queueMode!=='groups',preferredFile='',treeCache
 const collapsed=new Set(),searchCollapsed=new Set()
 const folded=()=>filter.trim()?searchCollapsed:collapsed
@@ -123,7 +124,7 @@ function api(endpoint,data={}){
     const requestId=++sequence
     pending.set(requestId,{resolve,reject,chat:endpoint==='chat'?awaiting:null})
     try{
-      const session=['chat','explain','conversation','openSession'].includes(endpoint)?doc?.sessions[provider]||'':undefined
+      const session=['chat','conversation','openSession'].includes(endpoint)?doc?.sessions[provider]||'':undefined
       const reviewMode=doc?.scope?.mode||'auto'
       workspace.send({requestId,endpoint,data:{root:doc?.root,branch:doc?.branch,base:doc?.base,revision:doc?.revision,id:selected()?.id,provider,session,
         language,reviewMode,reviewProvider:provider,reviewToken:doc?.scope?.token,reviewVersion:doc?.scope?.version,visibleIds:endpoint==='approve'?selected()?.ids:undefined,...data}})
@@ -164,6 +165,11 @@ function show(data,prefer,keep=false,refresh=false){
   const list=visible()
   const match=refresh&&sameProject?selectionAfterRefresh(doc.groups,list,prev,path,scope?.id||codeView.active):list.find(i=>doc.groups[i].id===prefer)
   at=match??list.find(i=>!doc.groups[i].done&&!doc.groups[i].blocked)??list[0]??-1
+  if(!sameProject)activeFolder=undefined
+  if(activeFolder!==undefined){
+    at=-1
+    if(!['visuals','diagram'].includes(tab))tab='visuals'
+  }
   const sameGroup=sameProject&&prev&&prev.id===selected()?.id
   if(!sameGroup)resetFocus(path&&selected()?.paths.includes(path)?path:'')
   else if(scope)scope=fileChunks(selected()).find(h=>h.id===scope.id)||null
@@ -232,8 +238,8 @@ function topbar(){
       <span class="branch" title="${branch}">${icon('git-branch')}<span>${branch}</span></span>
       ${doc.pull?btn('pullInfo',icon('arrow-right')+'<span>'+basis+'</span>','pr-status',tr('PR-details')):btn('base',icon('git-compare-arrows')+`<span>${tr('Basis ')}<b>`+basis+'</b></span>'+icon('chevron-down'),'base',tr('Vergelijkingsbasis kiezen · ')+doc.base)}
       ${btn('pulls',icon('git-pull-request')+'<span>PR</span>','pull-open',tr('Pull request openen'))}
-      <div class="spacer"></div>${busyText()}${stopPull}
-      ${[tr('AI-analyse'),tr('Agent bezig'),tr('Uitleg ophalen'),tr('Visual maken'),tr('AI-controle'),tr('Controles uitvoeren')].includes(job)?btn('stop',icon('square')+tr('Stop'),'abort'):''}
+      <div class="spacer"></div>${busyText()}${stopPull}${analyses.size?btn('tasks',icon('loader-circle')+analyses.size,'outline',tr('AI-taken')):''}
+      ${[tr('Agent bezig'),tr('Controles uitvoeren')].includes(job)?btn('stop',icon('square')+tr('Stop'),'abort'):''}
       ${btn('desk:home',icon('layout-dashboard')+`<span>${tr('Overzicht')}</span>`,'open-desk',tr('Reviewoverzicht'))}
       ${ico('reload','refresh-cw',tr('Review vernieuwen (R)'))}${settings()}
       <div class="line"></div>${btn('chat',icon('panel-right')+`<span>${tr('Chat')}</span>`,'chat-toggle',tr('Chat tonen of verbergen'))}`
@@ -242,17 +248,17 @@ function topbar(){
 }
 function items(){
   const list=visible()
-  const removed=treeMode?null:new Map(doc.files.filter(f=>f.status==='D').map(f=>[f.path,f]))
-  const content=treeMode?renderTree(treeData(),{doc,selected:at,path:currentPath(),collapsed:folded(),icon,esc}):list.map(i=>{
+  const marked=treeMode?null:new Map(doc.files.filter(oneSided).map(f=>[f.path,f]))
+  const content=treeMode?renderTree(treeData(),{doc,selected:at,activeFolder,path:currentPath(),collapsed:folded(),icon,esc}):list.map(i=>{
     const g=doc.groups[i]
     const checked=g.done,part=g.checked&&!checked
     const status=checked?tr('Goedgekeurd'):g.blocked?tr('Extern controleren'):g.notes.length?count(g.notes.length,tr('open opmerking'),tr('open opmerkingen')):part?g.checked+'/'+g.ids.length+tr(' blokken'):g.changed?tr('Opnieuw bekijken'):tr('Open')
     const state=checked?'ok':g.blocked?'lock':g.changed&&!part?'changed':i===at?'now':''
     const title=groupTitle(g)
-    const deleted=removed.get(g.paths[0])
-    const label=text=>deleted&&(text===short(deleted.path)||text===deleted.path)?fileLabel(deleted,esc,text):esc(text)
+    const file=marked.get(g.paths[0])
+    const label=text=>file&&(text===short(file.path)||text===file.path)?fileLabel(file,esc,text):esc(text)
     const sub=g.ai?files(g.paths.length):short(g.paths[0])===title?(g.paths[0].includes('/')?g.paths[0].slice(0,g.paths[0].lastIndexOf('/')):blocks(g.ids.length)):short(g.paths[0])
-    return `<button type="button" class="item${i===at?' active':''}" data-act="pick:${i}" aria-current="${i===at}" title="${esc(title+' · '+status+' · '+g.paths[0]+(deleted?tr(' · Verwijderd'):''))}">
+    return `<button type="button" class="item${i===at?' active':''}" data-act="pick:${i}" aria-current="${i===at}" title="${esc(title+' · '+status+' · '+g.paths[0]+(file?fileSuffix(file):''))}">
       <span class="status ${state}" aria-label="${status}">${checked?icon('check'):g.blocked?icon('lock-keyhole'):g.changed&&!part?icon('rotate-cw'):''}</span>
       <span class="item-info"><span class="item-name">${label(title)}</span>
       <span class="meta"><span>${g.blocked||g.changed||part||g.notes.length?status:label(sub)}</span>${g.blocked?'':tally(g.add,g.del)}</span></span>
@@ -404,40 +410,91 @@ function testsView(g,data){
     ${tests.map(h=>`<details><summary>${icon('flask-conical')} ${esc(h.path)}:${h.line}${icon('chevron-down')}</summary>${codeLines(h)}</details>`).join('')}
     ${data.error?esc(data.error):''}${btn('askTests',tr('Vraag om een testvoorstel ')+icon('arrow-up-right'),'outline')}`
 }
-let visualPending
-const screenshots=createScreenshots({btn,icon,esc,report,status(button,g,images){
-  button.innerHTML=icon('panels-top-left')+tr('Visuals')+visualStatus(g,images)
+const analyses=new Map()
+function contextKey(){
+  return JSON.stringify([doc?.root,doc?.branch,doc?.base,doc?.revision,doc?.scope?.token,provider,language])
+}
+function activeAnalysis(key){
+  return [...analyses.values()].find(t=>t.key===key&&t.context===contextKey())
+}
+function startAnalysis(key,label){
+  const task={id:crypto.randomUUID(),key,label,context:contextKey()}
+  analyses.set(task.id,task)
+  topbar()
+  return task
+}
+function taskList(){
+  dialog(tr('AI-taken'),[...analyses.values()].map(t=>'<div class="row"><span>'+esc(t.label)+'</span><span class="spacer"></span>'+btn('stopTask:'+t.id,tr('Stop'),'outline')+'</div>').join(''))
+  $('#validation').dataset.tasks='true'
+}
+function finishAnalysis(task){
+  analyses.delete(task.id)
+  topbar()
+  if(modal.open&&$('#validation')?.dataset.tasks)analyses.size?taskList():modal.close()
+}
+async function analyseReview(route,body,label){
+  if(activeAnalysis(route))return taskList()
+  modal.close()
+  const task=startAnalysis(route,label)
+  try{
+    const reply=await api(route,{...body,taskId:task.id})
+    if(task.context!==contextKey())return
+    if(!job&&reply.scope?.token===doc.scope?.token)show(reply,null,true,true)
+    notice(route==='plan'?tr('AI-indeling klaar'):label+' · '+tr('Klaar'))
+  }finally{finishAnalysis(task)}
+}
+const screenshots=createScreenshots({icon,esc,api,status(button,loading,ready,requiresLogin,stale){
+  const badge=loading?icon('loader-circle'):stale?'<span class="badge warn">'+icon('triangle-alert')+tr('Verouderd')+'</span>':requiresLogin?icon('log-in'):ready?icon('circle-check'):''
+  button.innerHTML=icon('panels-top-left')+tr('Visuals')+badge
+  button.title=stale?tr('Verouderd'):requiresLogin?tr('Aanmelding nodig voor deze pagina.'):''
   iconize()
 }})
 function visualStatus(g,images=[]){
-  if(!g.visual&&!images.length)return ''
-  const fresh=![g.visual,...images].some(item=>item&&outdated(doc,g,item))
+  if(!images.length)return ''
+  const fresh=!images.some(item=>item&&outdated(doc,g,item))
   return '<span class="badge '+(fresh?'green':'warn')+'">'+icon(fresh?'circle-check':'triangle-alert')+(fresh?tr('Actueel'):tr('Verouderd'))+'</span>'
 }
-function visualsView(g){
+function diagramView(g){
   const v=g.visual,d=v?.diagram
   const flow=(title,steps)=>'<section><h3>'+title+'</h3><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol></section>'
-  const action=visualPending===g.id?busyText()+btn('stop',tr('Stop'),'outline'):
-    btn('visual',icon(v?'refresh-cw':'workflow')+(v?tr('Visual vernieuwen'):tr('Visual aanvragen')),'primary')
+  const pending=activeAnalysis('visual:'+g.id)
+  const action=pending?icon('loader-circle')+tr('Diagram maken')+btn('stopTask:'+pending.id,tr('Stop'),'outline'):
+    btn(g.folder===undefined?'visual':'makeDirVisual:'+encodeURIComponent(g.folder),icon(v?'refresh-cw':'workflow')+(v?tr('Diagram vernieuwen'):tr('Diagram aanvragen')),'primary')
   const controls='<div class="row">'+action+'<small>'+name(provider)+tr(' · Alleen lezen')+'</small></div>'
   if(!v)return '<div class="emptybox">'+icon('workflow')+'<b>'+tr('Vergelijk het gedrag voor en na deze wijziging.')+'</b>'+controls+'</div>'
   const stale=outdated(doc,g,v)
-  return '<div class="visual">'+controls+visualStatus(g)+
+  return '<div class="visual">'+controls+visualStatus(g,[v])+
     (stale?'<p class="warning">'+icon('triangle-alert')+tr('De vergelijking of selectie is gewijzigd sinds dit schema werd gemaakt.')+'</p>':'')+
     '<p class="muted">'+name(v.provider)+' · '+new Date(v.time).toLocaleString(locale())+' · '+tr('AI-schema op basis van de code. De toepassing is niet uitgevoerd.')+'</p>'+
     '<div class="scenario">'+esc(d.scenario)+'</div><div class="flows">'+flow(tr('Voorheen'),d.before)+flow(tr('Nu'),d.after)+'</div>'+
     '<h3>'+tr('Waar moet je op letten?')+'</h3><p>'+esc(d.check)+'</p></div>'
 }
+function visualTabs(g){
+  return [['visuals','panels-top-left',tr('Visuals')],['diagram','workflow',diagramLabel(g)]]
+}
+function diagramLabel(g){
+  return tr('Diagram')+(activeAnalysis('visual:'+g.id)?icon('loader-circle'):g.visual?visualStatus(g,[g.visual]):'')
+}
+function navigation(tabs){
+  return tabs.map(([k,n,t])=>`<button data-act="tab:${k}" class="${tab===k?'here':''}" aria-pressed="${tab===k}">${icon(n)}${t}</button>`).join('')
+}
 function panel(){
-  const g=selected()
+  const g=reviewItem()
   if(!g||!$('.panel'))return
   const el=$('.panel')
-  if(g.blocked)el.innerHTML='<div class="emptybox">'+icon('shield-alert')+`<b>${tr('Handmatige controle nodig')}</b>`+esc(g.paths[0])+`<p>${tr('Deze wijziging is niet ingelezen en kan hier niet worden goedgekeurd.')}</p></div>`
-  else if(tab==='visuals')el.innerHTML=visualsView(g)+screenshots.markup()
+  const visual=!g.blocked&&hasVisualChanges(doc,g)
+  if(g.folder!==undefined&&!g.ids.length)el.innerHTML='<p>'+tr('Geen leesbare wijzigingen.')+'</p>'
+  else if(g.blocked)el.innerHTML='<div class="emptybox">'+icon('shield-alert')+`<b>${tr('Handmatige controle nodig')}</b>`+esc(g.paths[0])+`<p>${tr('Deze wijziging is niet ingelezen en kan hier niet worden goedgekeurd.')}</p></div>`
+  else if(tab==='visuals'){
+    if(!visual)el.innerHTML='<div class="emptybox">'+icon('panels-top-left')+'<b>'+tr('Er is niets visueels gewijzigd')+'</b></div>'
+    else if(doc.pull)el.innerHTML='<div class="emptybox">'+tr('Geen automatische screenshots voor pull requests.')+'</div>'
+    else el.innerHTML=screenshots.markup()
+  }
+  else if(tab==='diagram')el.innerHTML=diagramView(g)
   else if(tab==='code')codeView.show(el,doc,g)
   else el.innerHTML=tab==='tests'?testsView(g,evidence(g)):diagram(g,evidence(g))
   iconize()
-  screenshots.load(doc,g,$('[data-act="tab:visuals"]'))
+  screenshots.load(doc,g,visual&&!doc.pull&&$('[data-act="tab:visuals"]'),onlyOpen,filter)
 }
 function review(){
   describe()
@@ -446,6 +503,7 @@ function review(){
   $('#review').classList.toggle('view-code',!!showingCode)
   if(!showingCode)codeView.leave()
   const mobile=btn('queue',icon('panel-left')+tr('Wijzigingen'),'compact smallbtn')
+  if(activeFolder!==undefined)return folderReview(mobile)
   if(!g&&!all.length&&doc.scope&&doc.scope.mode!=='all'){
     const s=doc.scope
     const why=s.uncertain?tr('Er zijn geen onzekere blokken.'):s.mode==='last'?tr('Geen huidig diffblok kon met zekerheid aan de laatste opdracht worden gekoppeld.'):tr('Geen huidig diffblok kon met zekerheid aan dit gesprek worden gekoppeld.')
@@ -464,7 +522,7 @@ function review(){
     return
   }
   const done=all.every(t=>t.done||t.blocked),hasNext=visible().some(i=>i!==at&&!all[i].done&&!all[i].blocked)
-  const tabs=[['impact','workflow','Impact'],['code','code-xml','Code'],['tests','flask-conical',tr('Tests')],['visuals','panels-top-left',tr('Visuals')+visualStatus(g)]]
+  const tabs=[['impact','workflow','Impact'],['code','code-xml','Code'],['tests','flask-conical',tr('Tests')],...visualTabs(g)]
   const tag=g.done?'<span class="badge green">'+icon('check')+`${tr('Goedgekeurd')}</span>`:g.flag?'<span class="badge warn">'+icon('triangle-alert')+esc(tr(g.flag))+'</span>':''
   const detail=g.partial?tr('Deel van dit onderdeel · ')+blocks(g.ids.length):g.ai?esc(g.summary):g.paths.length>1?files(g.paths.length):tab==='tests'?esc(g.paths[0]):''
   const pending=g.ids.length-g.checked
@@ -481,7 +539,7 @@ function review(){
       <h1>${esc(groupTitle(g))}</h1>${detail?'<p class="'+(g.ai?'ai-text':'filepath')+'">'+detail+'</p>':''}
       ${g.risk?'<div class="warning">'+icon('triangle-alert')+esc(g.risk)+'</div>':''}
     </section>
-    <nav aria-label="${tr('Onderdeel')}">${tabs.map(([k,n,t])=>`<button data-act="tab:${k}" class="${tab===k?'here':''}" aria-pressed="${tab===k}">${icon(n)}${t}</button>`).join('')}
+    <nav aria-label="${tr('Onderdeel')}">${navigation(tabs)}
       <span class="spacer"></span><span class="origin-label">${tally(g.add,g.del)}</span>
       ${returnMessage?.key===conversationKey()?btn('backMessage',icon('messages-square')+tr('Terug naar bericht'),'smallbtn'):''}
     </nav>
@@ -598,7 +656,7 @@ function chat(){
   }
   const sessionTitle=id?(doc.sessionLabels?.[provider]||tr('Gekoppelde sessie')):tr('Sessie kiezen')
   const head=`<div class="agent-logo ${isCode?'':'claude'}">${icon(isCode?'square-terminal':'asterisk')}</div>${name(provider)}`
-  const submit=job===tr('Agent bezig')||job===tr('AI-analyse')
+  const submit=job===tr('Agent bezig')
   const ready=!!(id||g&&!g.blocked)&&config.available[provider]
   const waiting=awaiting&&awaiting.session===key
   const recovery=ready&&recoverableDraft(drafts,doc,provider)
@@ -643,12 +701,17 @@ function paint(){
 }
 function choose(i,path=''){
   if(!doc.groups[i]||job===tr('Controleren'))return
+  if(activeFolder!==undefined){
+    activeFolder=undefined
+    if(tab!=='code')tab=previousTab
+  }
   at=i;resetFocus(path)
   document.body.classList.remove('list-open')
   queue();review();chat()
 }
 function syncSelection(){
   const list=visible()
+  if(activeFolder!==undefined){review();items();return}
   if(!list.includes(at)){
     at=list[0]??-1
     resetFocus()
@@ -759,10 +822,11 @@ function goToBlock(id){
   codeView.jump(id)
 }
 async function runDesk(route,body,label){
+  if(route==='assessment'||route==='second')return analyseReview(route,body,route==='second'?tr('Tweede review'):tr('Opdrachtcontrole'))
   const status=$('#validation')
   job=label
   topbar()
-  const canStop=['quality','assessment','second'].includes(route)
+  const canStop=route==='quality'
   status.innerHTML='<div class="desk-progress">'+icon('loader-circle')+esc(label)+'…<span class="spacer"></span>'+(canStop?btn('stop',icon('square')+tr('Stop'),'outline'):'')+'</div>'
   iconize()
   try{
@@ -775,7 +839,7 @@ async function runDesk(route,body,label){
     throw error
   }finally{job='';topbar();status.replaceChildren()}
 }
-modal.addEventListener('cancel',e=>{if(job&&modal.querySelector('.desk'))e.preventDefault()})
+modal.addEventListener('cancel',e=>{if(job&&!awaiting&&modal.querySelector('.desk'))e.preventDefault()})
 function dialog(title,content){
   modal.innerHTML=`<div class="dialogtitle"><h2 id="modal-title">${esc(title)}</h2>${ico('close','x',tr('Sluiten'))}</div>${content}<div id="validation" role="alert"></div>`
   if(!modal.open)modal.showModal()
@@ -998,31 +1062,85 @@ function revealExplanation(token){
   const inset=($('.code-tools')?.offsetHeight||0)+12
   if(gap<inset||gap>scroll.clientHeight*.46)scroll.scrollTop+=gap-inset
 }
+function reviewItem(){
+  if(activeFolder===undefined)return selected()
+  return {...folderSelection(treeData(),doc,activeFolder,onlyOpen),id:'folder:'+activeFolder}
+}
+function showFolderVisual(folder){
+  if(activeFolder===undefined){
+    previousTab=tab
+    if(!['diagram','visuals'].includes(tab))tab='visuals'
+  }
+  activeFolder=folder
+  at=-1
+  resetFocus()
+  document.body.classList.remove('list-open')
+  queue();review();chat()
+  returnFocus('tab:'+tab)
+}
+function folderReview(mobile){
+  const group=reviewItem()
+  const summary=tr('Zichtbare wijzigingen inclusief submappen')+' · '+files(group.paths.length)+' · '+blocks(group.ids.length)+
+    (onlyOpen?' · '+tr('Alleen open wijzigingen'):'')+(filter.trim()?' · '+esc(filter):'')+
+    (group.skipped?' · '+tr('Overgeslagen blokken')+' '+fmt(group.skipped):'')
+  $('#review').innerHTML=`<div class="scroll">${mobile}
+    <section class="heading"><span class="kicker">${tr('Mappen')}</span>
+      <h1>/${esc(activeFolder)}</h1><p class="folder-summary muted">${summary}</p>
+    </section>
+    <nav aria-label="${tr('Mappen')}">${navigation(visualTabs(group))}</nav>
+    <div class="panel"></div></div>`
+  panel()
+}
+function refreshDiagram(id){
+  const g=reviewItem()
+  if(g?.id!==id)return
+  const button=$('[data-act="tab:diagram"]')
+  if(button)button.innerHTML=icon('workflow')+diagramLabel(g)
+  if(tab==='diagram')panel()
+  else iconize()
+}
+async function requestFolderVisual(folder){
+  if(!config.available[provider])throw Error(name(provider)+tr(' is niet geïnstalleerd. Kies een beschikbare agent.'))
+  const key='visual:folder:'+folder
+  if(activeAnalysis(key))return
+  const task=startAnalysis(key,tr('Diagram maken')+' · /'+folder)
+  try{
+    const group=reviewItem()
+    refreshDiagram(group.id)
+    if(!group.ids.length)return
+    const {visual}=await api('explain',{visual:true,folder,folderIds:group.ids,onlyOpen,taskId:task.id})
+    if(task.context!==contextKey())return
+    doc.folderVisuals=[visual,...(doc.folderVisuals||[]).filter(v=>v.folder!==folder)]
+    if(activeFolder!==folder||tab!=='diagram')notice(tr('Diagram')+' · /'+folder+' · '+tr('Klaar'))
+  }finally{
+    finishAnalysis(task)
+    if(task.context===contextKey())refreshDiagram('folder:'+folder)
+  }
+}
 async function requestVisual(){
   const group=selected()
-  if(!group||group.blocked||busy())return
+  if(!group||group.blocked)return
   if(!config.available[provider])return notice(name(provider)+tr(' is niet geïnstalleerd. Kies een beschikbare agent.'),true)
-  visualPending=group.id
-  job=tr('Visual maken')
-  topbar();panel()
+  const key='visual:'+group.id
+  if(activeAnalysis(key))return
+  const task=startAnalysis(key,tr('Diagram maken')+' · '+groupTitle(group))
+  refreshDiagram(group.id)
   try{
-    const reply=await api('explain',{id:group.id,visual:true})
-    bindDrafts(drafts,doc,reply,provider)
-    Object.assign(doc,{sessions:reply.sessions,sessionLabels:reply.sessionLabels})
-    group.visual=reply.visual
-    conversation.checked=0
+    const reply=await api('explain',{id:group.id,visual:true,taskId:task.id})
+    if(task.context!==contextKey())return
+    const current=doc.groups.find(g=>g.id===group.id)
+    if(current)current.visual=reply.visual
+    if(selected()?.id!==group.id||tab!=='diagram')notice(tr('Diagram')+' · '+groupTitle(group)+' · '+tr('Klaar'))
   }finally{
-    visualPending=undefined
-    job=''
-    topbar();chat()
-    if(tab==='visuals'){review();returnFocus('visual')}
-    else if(selected()===group)screenshots.load(doc,group,$('[data-act="tab:visuals"]'))
+    finishAnalysis(task)
+    if(task.context===contextKey())refreshDiagram(group.id)
   }
 }
 async function explain(token){
   const target=explanationTarget(doc,selected(),token)
-  if(!target||busy())return
+  if(!target)return
   const previous=explanations.get(target)
+  if(previous?.loading)return
   if(previous?.answer){
     previous.hidden=false
     revealExplanation(token)
@@ -1034,28 +1152,23 @@ async function explain(token){
     return
   }
   const {group,hunk}=target
-  job=tr('Uitleg ophalen')
-  explanations.save(target,{loading:true})
-  topbar()
+  const key=explanations.key(target)
+  const task=startAnalysis(key,tr('Uitleg ophalen')+' · '+groupTitle(group))
+  explanations.save(target,{loading:true,taskId:task.id})
   revealExplanation(token)
   try{
-    const reply=await api('explain',{id:group.id,hunk})
-    bindDrafts(drafts,doc,reply,provider)
-    explanations.remove(target)
-    Object.assign(doc,{sessions:reply.sessions,sessionLabels:reply.sessionLabels})
-    explanations.save(target,{answer:reply.explanation})
-    conversation.checked=0
+    const reply=await api('explain',{id:group.id,hunk,taskId:task.id})
+    explanations.save(target,{answer:reply.explanation},key)
+    if(task.context!==contextKey())return
     if(selected()?.id!==group.id&&(!hunk||!$('[data-why="'+CSS.escape(token)+'"]')))notice(tr('Uitleg beschikbaar · ')+groupTitle(group))
   }catch(error){
     if(error.code==='STALE_REVIEW'){
-      explanations.remove(target)
-      refresh.reject()
-    }else explanations.save(target,{error:error.message,login:error.code==='CLAUDE_AUTH_REQUIRED'})
+      explanations.remove(target,key)
+      if(task.context===contextKey())refresh.reject()
+    }else explanations.save(target,{error:error.message,login:error.code==='CLAUDE_AUTH_REQUIRED'},key)
   }finally{
-    job=''
-    topbar()
+    finishAnalysis(task)
     refreshExplanations()
-    chat()
   }
 }
 function useExplanation(action,token){
@@ -1088,34 +1201,30 @@ function useExplanation(action,token){
   chat()
   $('#compose textarea').focus()
 }
-async function run(route,params){
+async function runChat(params){
   if(busy())return
   const before=selected(),key=draftKey()
-  if(route==='chat'){
-    awaiting={key,question:params.question,session:conversationKey()}
-    drafts.delete(key)
-  }
-  job=route==='plan'?tr('AI-analyse'):tr('Agent bezig')
+  awaiting={key,question:params.question,session:conversationKey()}
+  drafts.delete(key)
+  job=tr('Agent bezig')
   modal.close();topbar();chat()
   try{
-    const reply=await api(route,{...params,hunk:scope?.id,withoutDiff:!selected()||selected().blocked,
-      reviewMode:route==='chat'&&!doc.sessions[provider]?'auto':doc.scope?.mode||'all'})
+    const reply=await api('chat',{...params,hunk:scope?.id,withoutDiff:!selected()||selected().blocked,
+      reviewMode:!doc.sessions[provider]?'auto':doc.scope?.mode||'all'})
     const current=selected(),prefer=reply.groups.find(g=>g.id===current?.id)||reply.groups.find(g=>g.paths.some(p=>current?.paths.includes(p)))
     const changed=reply.revision!==doc.revision
-    if(route==='chat')bindDrafts(drafts,doc,reply,provider)
+    bindDrafts(drafts,doc,reply,provider)
     awaiting=null
     job='';edit=false;refs.clear()
-    show(reply,route==='plan'?undefined:prefer?.id,true)
-    if(route==='chat'){
-      const recent=reply.messages.at(-1)
-      if(recent&&recent.session===doc.sessions[provider]&&recent.assistantId&&!conversation.messages.some(m=>m.id===recent.assistantId)){
-        conversation.delivered=recent
-        updateTranscript()
-      }
-      if(conversation.checked)refreshChat()
+    show(reply,prefer?.id,true)
+    const recent=reply.messages.at(-1)
+    if(recent&&recent.session===doc.sessions[provider]&&recent.assistantId&&!conversation.messages.some(m=>m.id===recent.assistantId)){
+      conversation.delivered=recent
+      updateTranscript()
     }
+    if(conversation.checked)refreshChat()
     if(changed&&before?.id===current?.id&&prefer&&selected()){tab='code';review()}
-    notice(route==='plan'?tr('AI-indeling klaar'):changed?tr('Code gewijzigd · controleer de nieuwe diff'):tr('Antwoord ontvangen'))
+    notice(changed?tr('Code gewijzigd · controleer de nieuwe diff'):tr('Antwoord ontvangen'))
   }catch(e){
     if(awaiting&&!drafts.get(key))drafts.set(key,awaiting.question)
     awaiting=null;job='';topbar();chat()
@@ -1130,7 +1239,7 @@ function send(){
   if(edit){
     dialog(tr('Aanpassing laten uitvoeren'),`<p>${name(provider)}${tr(' mag bestanden wijzigen in ')}<b>${esc(doc.root)}</b>. De opdracht kan ook andere onderdelen raken. Trace leest de wijzigingen daarna opnieuw in.</p>
     <p><b>${esc(selected()?.title||tr('Zonder diff'))}</b><br>${esc(scopeLabel())}</p><blockquote>${esc(question)}</blockquote>${btn('confirmEdit',tr('Aanpassing uitvoeren'),'primary')+btn('close',tr('Annuleren'),'ghost')}`)
-  }else return run('chat',{question,edit:false})
+  }else return runChat({question,edit:false})
 }
 
 async function act(action,source){
@@ -1141,12 +1250,16 @@ async function act(action,source){
     if(a==='claudeLogin')return login.begin()
     return
   }
+  if(a==='tasks')return taskList()
+  if(a==='stopTask')return api('stop',{taskId:k})
   if(a==='stopPull')return api('stopPull')
-  if(job&&!['stop','theme','chat','queue','close','tab','node','page','history','pick','folder','file','part','queueMode'].includes(a))return busy()
+  const duringChat=awaiting&&(['visual','requestScreenshots','previewLogin','dirVisual','makeDirVisual','explain','hideExplanation','plan'].includes(a)||
+    a==='desk'&&['home','assessment','second','audit'].includes(k))
+  if(job&&!duringChat&&!['stop','theme','chat','queue','close','tab','node','page','history','pick','folder','file','part','queueMode'].includes(a))return busy()
   if(doc?.pull&&['confirmEdit','editExplanation'].includes(a))return notice(tr('Pull requests zijn alleen-lezen in Trace.'),true)
   if(a==='desk')return desk.action(action.slice(5))
   if(a==='guideOff'){guided=false;queue();return}
-  if(a==='close'&&job&&modal.querySelector('.desk'))return
+  if(a==='close'&&job&&!awaiting&&modal.querySelector('.desk'))return
   switch(a){
     case 'allChanges':return changeReview('all')
     case 'uncertain':return changeReview(({last:'uncertainLast',session:'uncertainSession',uncertainLast:'last',uncertainSession:'session'})[doc.scope.mode])
@@ -1181,6 +1294,13 @@ async function act(action,source){
       break
     case 'queue':document.body.classList.remove('chat-open');document.body.classList.toggle('list-open');break
     case 'queueMode':{
+      if(activeFolder!==undefined&&k==='groups'){
+        activeFolder=undefined
+        tab=previousTab
+        treeMode=false
+        at=visible()[0]??-1
+        review();chat()
+      }
       treeMode=k==='files'
       storage.queueMode=k
       if(treeMode&&at>=0&&!visible().includes(at)){filter='';onlyOpen=false}
@@ -1189,6 +1309,8 @@ async function act(action,source){
       returnFocus(action)
       break
     }
+    case 'dirVisual':return showFolderVisual(decodeURIComponent(k))
+    case 'makeDirVisual':return requestFolderVisual(decodeURIComponent(k))
     case 'folder':{
       const path=decodeURIComponent(k),set=folded()
       if(set.has(path))set.delete(path)
@@ -1220,7 +1342,9 @@ async function act(action,source){
       node=(Math.floor(node/3)+i+Math.ceil(count/3))%Math.ceil(count/3)*3;panel();break
     }
     case 'next':next();break
-    case 'capture':case 'upload':case 'removeShot':case 'zoom':return screenshots.action(a,k,doc,selected())
+    case 'requestScreenshots':return screenshots.request()
+    case 'previewLogin':return screenshots.login(k)
+    case 'zoom':return screenshots.zoom(k)
     case 'visual':return requestVisual()
     case 'explain':return explain(k)
     case 'hideExplanation':case 'askExplanation':case 'editExplanation':case 'acceptExplanation':
@@ -1273,7 +1397,7 @@ async function act(action,source){
     case 'backMessage':return backToMessage()
     case 'conversationDiff':return jumpFromConversation(k,source?.closest('[data-message]')?.dataset.message)
     case 'mode':edit=!doc.pull&&!!i;chat();$('#compose textarea').focus();break
-    case 'confirmEdit':return run('chat',{question:$('#compose textarea').value.trim(),edit:true})
+    case 'confirmEdit':return runChat({question:$('#compose textarea').value.trim(),edit:true})
     case 'askTests':return fill(tr('Welke tests ontbreken voor deze wijziging? Geef concrete testgevallen.'))
     case 'askImpact':return fill(tr('Waar heeft deze wijziging nog invloed op? Toon de relevante aanroepen en mogelijke neveneffecten.'))
     case 'stop':return api('stop')
@@ -1390,7 +1514,7 @@ document.addEventListener('submit',e=>{
     open:()=>openRepo($('#path').value.trim()),
     base:()=>openRepo(doc.root,$('#branch').value),
     compose:send,
-    plan:()=>run('plan',{goal:$('#goal').value})
+    plan:()=>analyseReview('plan',{goal:$('#goal').value},tr('AI-analyse'))
   }
   Promise.resolve().then(handlers[e.target.id]).catch(report)
 })

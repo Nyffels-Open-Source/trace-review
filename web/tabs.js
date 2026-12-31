@@ -62,7 +62,7 @@ export function restoreTabs(raw){
       ids.add(t.id)
       list.push({id:t.id,root:t.root,base:t.base,alias:typeof t.alias==='string'?t.alias.slice(0,60):'',
         provider:t.provider==='claude'?'claude':'codex',group:typeof t.group==='string'?t.group:undefined,
-        path:typeof t.path==='string'?t.path:undefined,section:['code','impact','tests','visuals'].includes(t.section)?t.section:'code',
+        path:typeof t.path==='string'?t.path:undefined,section:['code','impact','tests','visuals','diagram'].includes(t.section)?t.section:'code',
         mode:['session','last','all','uncertainSession','uncertainLast'].includes(t.mode)?t.mode:'auto'})
     }
     return {tabs:list,active:ids.has(active)?active:list[0]?.id}

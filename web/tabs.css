@@ -1,36 +1,45 @@
-body{grid-template-rows:40px minmax(0,1fr);background:var(--paper)}
+body{grid-template-rows:46px minmax(0,1fr);background:var(--paper)}
 body.expanded{grid-template-rows:minmax(0,1fr)}
 body.expanded #reviews{display:none}
 #pages{position:relative;min-height:0}
 #pages iframe{position:absolute;inset:0;border:0;width:100%;height:100%;background:var(--paper)}
 #pages iframe[inert]{visibility:hidden;pointer-events:none}
-#reviews{display:flex;align-items:center;gap:4px;padding:4px 9px 0;background:#0a201d;color:var(--chromeDim);user-select:none}
-:root[data-theme=dark] #reviews{background:#050c0b}
-#tabs{display:flex;align-items:stretch;overflow-x:auto;scrollbar-width:none;gap:2px;height:100%;overscroll-behavior:contain;flex:0 1 auto}
+#reviews{
+ --tab-active:#295049;--tab-edge:#ffffff1a;--tab-hover:#ffffff0d;--tab-highlight:#93e5c7;
+ display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--chrome);color:var(--chromeDim);user-select:none
+}
+:root[data-theme=dark] #reviews{--tab-active:#203832;--tab-edge:#b7f5de24}
+#tabs{display:flex;align-items:stretch;overflow-x:auto;scrollbar-width:none;gap:4px;height:100%;overscroll-behavior:contain;flex:0 1 auto}
 #reviews svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
-#reviews button:focus-visible{outline:2px solid #8cdfc8;outline-offset:-3px}
-#reviews button:hover{background:#ffffff14;color:white}
-#reviews>button{width:30px;height:30px;flex-shrink:0;margin-bottom:3px}
+#reviews button:focus-visible{outline:2px solid var(--tab-highlight);outline-offset:-2px}
+#reviews button:hover{background:#ffffff18;color:white}
+#reviews>button{width:32px;height:32px;flex-shrink:0;border-radius:10px}
+#new{background:var(--tab-hover);color:var(--tab-highlight)}
 #list{margin-left:auto}
-.review-tab{position:relative;display:flex;align-items:center;flex:0 1 190px;min-width:clamp(110px,9vw,140px);max-width:224px;border-radius:7px 7px 0 0;padding-right:4px}
-.review-tab:not(.current):hover{background:#ffffff0b}
-.review-tab.current{background:var(--chrome);color:white;box-shadow:inset 0 2px #76cfb1}
-.review-tab.drop{box-shadow:inset 2px 0 #76cfb1}
-.review-tab:not(.current)::after{content:"";position:absolute;right:-1px;height:16px;width:1px;background:#ffffff20}
-#reviews [role=tab]{flex:1;align-self:stretch;justify-content:start;padding:0 5px 0 12px;font-size:12.5px;line-height:1.35;gap:9px;white-space:nowrap}
+.review-tab{
+ position:relative;display:flex;align-items:center;flex:0 1 190px;min-width:clamp(116px,9vw,144px);max-width:224px;
+ border-radius:10px;padding-right:5px;transition:background .15s,color .15s,box-shadow .15s
+}
+.review-tab:not(.current):hover,.review-tab:not(.current):focus-within{background:var(--tab-hover);color:white}
+.review-tab.current{background:var(--tab-active);color:white;box-shadow:inset 0 0 0 1px var(--tab-edge),0 1px 3px #0002}
+.review-tab.drop{box-shadow:inset 3px 0 var(--tab-highlight)}
+#reviews [role=tab]{flex:1;align-self:stretch;justify-content:start;padding:0 4px 0 12px;font-size:13px;font-weight:500;gap:10px;white-space:nowrap;border-radius:10px}
+#reviews .current [role=tab]{font-weight:620}
 #reviews [role=tab]:hover{background:transparent}
 .tab-label{overflow:hidden;text-overflow:ellipsis}
-.tab-close{width:23px;height:23px;flex:none;opacity:.6}
-.tab-close svg{width:13px!important;height:13px!important}
-.current .tab-close,.review-tab:hover .tab-close{opacity:1}
-.signal{width:8px;height:8px;flex:none;border:1.4px solid currentColor;border-radius:100%;opacity:.55}
-.signal.complete{background:#78d5ba;border:0;opacity:.8}
-.signal.busy{width:12px;height:12px;border:2px solid #b1e6d542;border-top-color:#a6f1db;animation:rotate-tab .85s linear infinite;opacity:1}
-.signal.done,.signal.error,.signal.draft{opacity:1;border:0;background:#82c3ff}
+.tab-close{width:23px;height:23px;flex:none;border-radius:7px;opacity:.5}
+#reviews .tab-close svg{width:12px;height:12px;stroke-width:1.8}
+.current .tab-close,.review-tab:hover .tab-close,.review-tab:focus-within .tab-close{opacity:1}
+.signal{width:7px;height:7px;flex:none;border-radius:50%;background:#90aba5}
+.current .signal:not(.busy,.complete,.done,.error,.draft){background:var(--tab-highlight);box-shadow:0 0 0 3px #93e5c71c}
+.signal.complete{background:var(--tab-highlight)}
+.signal.busy{width:12px;height:12px;background:none;border:2px solid #b1e6d542;border-top-color:#a6f1db;animation:rotate-tab .85s linear infinite}
+.signal.done{background:#82c3ff}
 .signal.error{background:#ff958b}
 .signal.draft{background:#f7d391}
 @keyframes rotate-tab{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.signal.busy{animation:none}}
+@media(prefers-reduced-motion:reduce){.signal.busy{animation:none}.review-tab,#reviews button{transition:none}}
+@media(forced-colors:active){.review-tab.current{outline:2px solid Highlight;outline-offset:-2px}.signal{border:1px solid ButtonText}}
 #tab-dialog{width:min(490px,92vw);padding:20px}
 #tab-dialog h2{margin-bottom:13px}
 #tab-form input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--panel)}

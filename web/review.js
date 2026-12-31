@@ -1,6 +1,11 @@
 import {tr,groupTitle} from './i18n.js'
+export const addedFile=file=>file.status==='A'||file.status==='?'
+export const oneSided=file=>file.status==='D'||addedFile(file)
+export const fileSuffix=file=>file.status==='D'?tr(' · Verwijderd'):addedFile(file)?' · '+tr('Toegevoegd'):''
+
 export function fileLabel(file,esc,name=file.oldPath?file.oldPath+' → '+file.path:file.path){
   const text=esc(name)
+  if(addedFile(file))return `<ins>${text}</ins><span class="sr-only">${fileSuffix(file)}</span>`
   return file.status==='D'?`<del>${text}</del><span class="sr-only">${tr(' (verwijderd)')}</span>`:text
 }
 

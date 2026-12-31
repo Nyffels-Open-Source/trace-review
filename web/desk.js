@@ -222,8 +222,7 @@ export function createDesk({get,api,btn,icon,esc,dialog,close,run,go,ask,notify,
     if(key==='audit'){
       const goal=$('#intent').value.trim(),provider=$('#review-provider').value
       if(a==='assessment'&&!goal)throw Error(tr('Vul de oorspronkelijke opdracht in.'))
-      await run(a,{goal,provider},tr('AI-controle'))
-      return action(a)
+      return run(a,{goal,provider},tr('AI-controle'))
     }
     if(key==='timeline')return page(key,timeline(doc))
     if(key==='quality'){

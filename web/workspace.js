@@ -3,7 +3,7 @@ import {createRouter,tabName,summary,shortcut,restoreTabs,saveTabs} from './tabs
 
 const $=q=>document.querySelector(q)
 const bar=$('#tabs'),pages=$('#pages'),dialog=$('#tab-dialog'),form=$('#tab-form')
-const native=window.chrome.webview,storeKey='trace.openReviews.v1'
+const native=window.traceDesktop||window.chrome.webview,storeKey='trace.openReviews.v1'
 const tabs=[]
 let active,dragging,timer,saved=''
 document.documentElement.dataset.theme=localStorage.theme||'light'
@@ -156,6 +156,7 @@ function remove(t){
   t.el.remove()
   t.handlers=null
   t.receive=null
+  if(t.previewLogin)router.send(t,{requestId:0,endpoint:'endPreview',data:{}})
   router.release(t)
   if(active===t){
     active=null
@@ -255,6 +256,7 @@ window.traceWorkspace={
       boot:{root:t.root,base:t.base,provider:t.provider,mode:t.mode,group:t.group,path:t.path,section:t.section,initial:t.initial},
       send(request){
         if(t.closed)throw Error(tr('Review gesloten.'))
+        if(request.endpoint==='previewLogin')t.previewLogin=true
         if(request.endpoint==='codeFullScreen'){
           if(!t.active)throw Error(tr('Selecteer deze review eerst.'))
           document.body.classList.toggle('expanded',request.data.enabled)

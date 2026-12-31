@@ -1,0 +1,70 @@
+name: Build Trace
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: windows-x64
+            archive: Trace-windows-x64.zip
+          - runner: ubuntu-24.04
+            target: linux-x64
+            archive: Trace-linux-x64.tar.gz
+          - runner: macos-15
+            target: macos-arm64
+            archive: Trace-macos-arm64.zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Test packaged engine and reviews
+        env:
+          TRACE_BUNDLE: '1'
+        run: npm test
+      - name: Check Linux desktop startup
+        if: runner.os == 'Linux'
+        env:
+          TRACE_DESKTOP_SMOKE: '1'
+        run: xvfb-run -a ./dist/packages/Trace-linux-x64/Trace
+      - name: Check macOS desktop startup
+        if: runner.os == 'macOS'
+        env:
+          TRACE_DESKTOP_SMOKE: '1'
+        run: ./dist/packages/Trace-darwin-arm64/Trace.app/Contents/MacOS/Trace
+      - name: Archive Windows app
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/* -DestinationPath Trace-windows-x64.zip
+      - name: Archive Linux app
+        if: runner.os == 'Linux'
+        run: tar -C dist/packages -czf Trace-linux-x64.tar.gz Trace-linux-x64
+      - name: Archive macOS app
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/packages/Trace-darwin-arm64/Trace.app Trace-macos-arm64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ matrix.archive }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

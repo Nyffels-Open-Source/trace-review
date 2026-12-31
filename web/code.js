@@ -1,6 +1,6 @@
 import {tr,groupTitle,diffHeading} from './i18n.js'
 import {codeRenderer,fileSections} from './diff.js'
-import {fileLabel} from './review.js'
+import {fileLabel,fileSuffix,oneSided} from './review.js'
 
 // Keep two lanes beside the native scrollbar. A replacement can occupy the
 // same pixel in both lanes, especially in split view or in a long file.
@@ -117,15 +117,15 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
   }
   const pressed=(key,text,on)=>`<button type="button" data-act="code:${key}" aria-pressed="${on}">${text}</button>`
   const toggle=(label,a,b)=>`<div class="code-choice" role="group" aria-label="${label}">${a}${b}</div>`
-  const optionTitle=f=>esc(f.oldPath?f.oldPath+' → '+f.path:f.path)+(f.status==='D'?tr(' · Verwijderd'):'')
+  const optionTitle=f=>esc(f.oldPath?f.oldPath+' → '+f.path:f.path)+fileSuffix(f)
   const columns=doc=>split?`<div class="code-columns"><b>${tr('Voor · ')}${doc.pull?doc.pull.anchor.slice(0,8):esc(doc.base===':index'?'Index':doc.base)}</b><b>${doc.pull?'PR #'+doc.pull.number+' · '+doc.pull.head.slice(0,8):tr('Na · Werkmap')}</b></div>`:''
-  function block(h,doc,g,render){
+  function block(h,doc,g,render,whole=full){
     const mine=g.ids.includes(h.id),done=doc.approved.includes(h.id)
     const actions=mine?btn('desk:note:'+h.id,icon('message-square-plus'),'icon smallbtn',tr('Opmerking op regel of blok'))+btn('scope:'+h.id,icon('message-square-text')+tr('Bespreek blok'),'smallbtn')+
       (g.ids.length>1?btn('hunk:'+h.id,icon(done?'undo-2':'check')+(done?tr('Blok heropenen'):tr('Blok goedkeuren')),'smallbtn'):''):''
     const owner=mine?'':esc(groupTitle(doc.groups.find(other=>other.ids.includes(h.id))))
     const tag=mine?(done?icon('circle-check')+tr('Goedgekeurd'):''):tr('Ander onderdeel · ')+owner
-    const heading=full&&h.lines.length?'':`<div class="hunk">${esc(diffHeading(h))}</div>`
+    const heading=whole&&h.lines.length?'':`<div class="hunk">${esc(diffHeading(h))}</div>`
     return `<section class="code-block ${mine?'mine':'other'}" data-block="${h.id}">
       ${heading}<div class="patch-tools"><span>${tag||tr('Blok ')+(g.ids.indexOf(h.id)+1)+tr(' van ')+g.ids.length}</span>${explanations.button(h.id)}${actions}</div>${explanations.slot(h.id)}${render.changes(h)}</section>`
   }
@@ -142,9 +142,13 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
   // Keep the entire file scrollable, even for long files. Populate unchanged
   // runs close to the viewport and reserve their natural single-line height.
   let observer,removeMarks
-  function mountFile(container,base,file,doc,g,render){
+  function fileBlocks(file){
+    if(!file.layout)return file.hunks
     const byId=new Map(file.hunks.map(h=>[h.id,h]))
-    const sections=fileSections(base,file.layout?.map(entry=>entry.hidden?entry:byId.get(entry))||file.hunks)
+    return file.layout.map(entry=>entry.hidden?entry:byId.get(entry))
+  }
+  function mountFile(container,base,file,doc,g,render){
+    const sections=fileSections(base,fileBlocks(file))
     const html=[]
     for(const s of sections){
       if(s.hidden){html.push(`<div class="scope-gap">${tr('Diffblok buiten deze selectie')}</div>`);continue}
@@ -191,24 +195,36 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     const file=files.find(f=>f.hunks.some(h=>h.id===active))
     if(file)onFile(file.path)
     current={el,doc,g,files,list,index}
-    const render=codeRenderer(esc,split)
+    const single=file&&oneSided(file)
+    const whole=full||single
+    const render=codeRenderer(esc,split&&!single)
     const selection=files.length>1?`<select aria-label="${tr('Bestand kiezen')}" id="code-file">${files.map((f,i)=>`<option value="${i}" ${file===f?'selected':''}>${optionTitle(f)}</option>`).join('')}</select>`:`<b>${fileLabel(file||files[0],esc)}</b>`
     const nav=list.length>1?`<div class="code-step">${btn('code:prev',icon('chevron-up'),'icon',tr('Vorig blok'))}<span>${index+1} / ${list.length}</span>${btn('code:next',icon('chevron-down'),'icon',tr('Volgend blok'))}</div>`:''
-    const filter=full?'':pressed('filter',icon('list-filter')+tr('Alleen open'),onlyOpen)
-    const filebar=full?`<div class="filename">${icon('file-code-2')}${selection}${tally(file.additions,file.deletions)}</div>${columns(doc)}`:''
+    const filter=whole?'':pressed('filter',icon('list-filter')+tr('Alleen open'),onlyOpen)
+    const filebar=whole?`<div class="filename">${icon('file-code-2')}${selection}${tally(file.additions,file.deletions)}</div>${single?'':columns(doc)}`:''
     el.innerHTML=`<div class="code-tools">
       <div class="code-settings">
-      ${toggle(tr('Inhoud'),pressed('changes',tr('Wijzigingen'),!full),pressed('full',tr('Heel bestand'),full))}
-      ${toggle(tr('Vergelijking'),pressed('unified',icon('rows-2')+tr('Onder elkaar'),!split),pressed('split',icon('columns-2')+tr('Naast elkaar'),split))}
+      ${single?'':toggle(tr('Inhoud'),pressed('changes',tr('Wijzigingen'),!full),pressed('full',tr('Heel bestand'),full))}
+      ${single?'':toggle(tr('Vergelijking'),pressed('unified',icon('rows-2')+tr('Onder elkaar'),!split),pressed('split',icon('columns-2')+tr('Naast elkaar'),split))}
       ${filter}${explanations.button()}<span class="spacer"></span>${nav}
       <button type="button" data-act="code:screen" title="${tr('Schermvullend wisselen (F11)')}" aria-pressed="${expanded}">${screenText()}</button>
       </div>${filebar}</div>${explanations.slot()}
-      <div class="code-sheet ${split?'split':''}"></div>`
+      <div class="code-sheet ${single?'one-sided':split?'split':''}"></div>`
     const slot=el.querySelector('.code-sheet')
+    if(single){
+      // A file addition or deletion already contains every line on its only side.
+      slot.innerHTML=fileBlocks(file).map(entry=>entry.hidden?
+        `<div class="scope-gap">${tr('Diffblok buiten deze selectie')}</div>`:
+        block(entry,doc,g,render,true)).join('')
+      iconize()
+      scrollToBlock(el,active)
+      return
+    }
     if(!full){
       slot.innerHTML=list.map(h=>{
         const f=files.find(f=>f.hunks.includes(h))
-        return `<article class="patch"><div class="filename">${icon('file-code-2')}<b>${fileLabel(f,esc)}</b>${tally(h.add,h.del)}</div>${columns(doc)}${block(h,doc,g,render)}</article>`
+        const singlePatch=oneSided(f)
+        return `<article class="patch${singlePatch?' one-sided':''}"><div class="filename">${icon('file-code-2')}<b>${fileLabel(f,esc)}</b>${tally(h.add,h.del)}</div>${singlePatch?'':columns(doc)}${block(h,doc,g,singlePatch?codeRenderer(esc,false):render,singlePatch)}</article>`
       }).join('')||`<div class="emptybox">${tr('Alle blokken zijn al goedgekeurd.')}</div>`
       iconize()
       if(jump)scrollToBlock(el,active)
@@ -249,7 +265,10 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
       split=key==='split'
       localStorage.codeLayout=key
     }else if(key==='filter')onlyOpen=!onlyOpen
-    else if(key==='file')active=files[fileIndex].hunks.find(h=>g.ids.includes(h.id))?.id
+    else if(key==='file'){
+      onlyOpen=false
+      active=files[fileIndex].hunks.find(h=>g.ids.includes(h.id))?.id
+    }
     else if(key==='prev'||key==='next')active=list[(index+(key==='next'?1:-1)+list.length)%list.length].id
     show(el,doc,g,true)
     el.querySelector(key==='file'?'#code-file':'[data-act="code:'+key+'"]')?.focus({preventScroll:true})

@@ -21,14 +21,26 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
     const {doc,provider}=getContext()
     return explanationKey(doc,provider,target)
   }
-  function save(target,note){
-    notes.set(key(target),note)
+  function save(target,note,id=key(target)){
+    notes.set(id,note)
     if(notes.size>80)notes.delete(notes.keys().next().value)
   }
   function button(token='all'){
     const block=token!=='all',agent=name(getContext().provider)
     const title=block?tr('Leg dit blok uit'):tr('Leg wijziging uit')
     return btn('explain:'+token,icon('book-open-text')+title,'smallbtn explain-button',title+' · '+agent+tr(' · Alleen lezen'))
+  }
+  function walkthrough(answer){
+    const steps=answer.sections||[]
+    if(!steps.length&&!answer.incomplete)return ''
+    const warning=answer.incomplete?'<p class="possible"><b>'+tr('Het blok is afgekort. De uitleg kan onvolledig zijn.')+'</b></p>':''
+    if(!steps.length)return warning
+    const rows=steps.map(({from,to,side,explanation})=>{
+      const range=from===to?tr('Regel {n}',{n:from}):tr('Regels {from}–{to}',{from,to})
+      const version=side==='old'?tr('Voorheen'):tr('Nu')
+      return '<p><b>'+version+' · '+range+'</b> '+message(explanation)+'</p>'
+    })
+    return '<h4>'+tr('Stap voor stap')+'</h4>'+warning+rows.join('')
   }
   function body(token){
     if(!notes.size)return ''
@@ -38,7 +50,7 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
     const note=notes.get(key(target))
     if(!note||note.hidden)return ''
     const agent=name(provider)
-    if(note.loading)return `<div class="explain-wait"><span class="running" role="status">${icon('loader-circle')}${agent}${tr(' maakt een uitleg…')}</span>${btn('stop',tr('Stop'),'smallbtn')}</div>`
+    if(note.loading)return `<div class="explain-wait"><span class="running" role="status">${icon('loader-circle')}${agent}${tr(' maakt een uitleg…')}</span>${btn('stopTask:'+note.taskId,tr('Stop'),'smallbtn')}</div>`
     const hide=btn('hideExplanation:'+token,icon('x'),'icon',tr('Uitleg sluiten'))
     if(note.error)return `<div class="explain-failure" role="alert"><span>${esc(note.error)}</span>${note.login?btn('claudeLogin',icon('log-in')+tr('Opnieuw inloggen'),'smallbtn'):btn('explain:'+token,tr('Opnieuw proberen'),'smallbtn')}${btn('sessions',tr('Sessie kiezen'),'smallbtn')}${hide}</div>`
     const x=note.answer
@@ -54,6 +66,7 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
       <p class="possible"><b>${tr('Mogelijk')}</b> ${message(x.possible)}</p>
       <h4>${tr('Waar moet je op letten?')}</h4>
       <p>${message(x.check)}</p>
+      ${target.hunk?walkthrough(x):''}
       <div class="why-actions">${btn('askExplanation:'+token,icon('message-circle')+tr('Doorvragen'),'smallbtn')}${btn('editExplanation:'+token,icon('pencil-line')+tr('Aanpassing vragen'),'smallbtn')}<span class="spacer"></span>${approve}</div>
     </section>`
   }
@@ -61,5 +74,5 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
   function clearLoginErrors(){
     for(const [k,n] of notes)if(n.login)notes.delete(k)
   }
-  return {button,slot,body,save,clearLoginErrors,get:target=>notes.get(key(target)),remove:target=>notes.delete(key(target))}
+  return {button,slot,body,save,key,clearLoginErrors,get:target=>notes.get(key(target)),remove:(target,id=key(target))=>notes.delete(id)}
 }

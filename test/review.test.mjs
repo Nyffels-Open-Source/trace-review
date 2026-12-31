@@ -190,8 +190,9 @@ test('desktop IPC starts, handles concurrent requests, reopens SQLite and exits 
   await put('Café.ts','export const koffie = "€ 4";')
   const bundle=process.env.TRACE_BUNDLE==='1'
   const launch=()=>{
-    const proc=spawn(bundle?join(process.cwd(),'dist/runtime/node.exe'):process.execPath,
-      [bundle?'dist/runtime/engine.mjs':'engine.mjs'],{windowsHide:true,env:{...process.env,TRACE_DATA:data}})
+    const runtime=join(process.cwd(),process.platform==='win32'?'dist/runtime':'dist/portable/runtime')
+    const proc=spawn(bundle?join(runtime,process.platform==='win32'?'node.exe':'node'):process.execPath,
+      [bundle?join(runtime,'engine.mjs'):'engine.mjs'],{windowsHide:true,env:{...process.env,TRACE_DATA:data}})
     let index=0
     const pending=new Map()
     const lines=createInterface({input:proc.stdout})

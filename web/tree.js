@@ -1,5 +1,5 @@
 import {tr,locale,groupTitle} from './i18n.js'
-import {fileLabel} from './review.js'
+import {addedFile,fileLabel,fileSuffix} from './review.js'
 
 const collators=new Map()
 const folder=(name,path)=>({name,path,dirs:new Map(),files:[],count:0,done:0})
@@ -94,29 +94,51 @@ export function fileChoice(file,selected){
   return (file.entries.find(p=>p.index===selected)||file.entries.find(p=>p.state!=='ok'&&p.state!=='lock')||file.entries[0]).index
 }
 
-export function renderTree(tree,{doc,selected,path,collapsed,icon,esc,searching}){
+export function folderSelection(tree,doc,folder,onlyOpen){
+  const approved=new Set(doc.approved),ids=[],paths=[]
+  let skipped=0
+  for(const file of tree.files.values()){
+    if(folder&&!file.path.startsWith(folder+'/'))continue
+    const start=ids.length
+    for(const entry of file.entries){
+      for(const id of entry.ids){
+        if(onlyOpen&&approved.has(id))continue
+        if(entry.state==='lock'||doc.files[file.fileIndex].omitted)skipped++
+        else ids.push(id)
+      }
+    }
+    if(ids.length>start)paths.push(file.path)
+  }
+  return {folder,ids:ids.sort(),paths,skipped,visual:doc.folderVisuals?.find(v=>v.folder===folder)}
+}
+
+export function renderTree(tree,{doc,selected,activeFolder,path,collapsed,icon,esc,searching}){
   const mark=part=>{
     const glyph={lock:'lock-keyhole',ok:'check',partial:'minus',changed:'rotate-cw'}[part.state]
     return `<span class="status ${part.state}" aria-hidden="true">${glyph?icon(glyph):''}</span>`
   }
   const lines=[]
+  function visual(dir){
+    const title=esc(tr('Visuals')+' · '+tr('Diagram')+' · /'+dir.path)
+    return `<button type="button" class="icon dir-visual${activeFolder===dir.path?' active':''}" aria-current="${activeFolder===dir.path}" data-act="dirVisual:${esc(encodeURIComponent(dir.path))}" title="${title}" aria-label="${title}">${icon('workflow')}</button>`
+  }
   function visit(dir,depth){
     const indent=`style="--level:${Math.min(depth,8)}"`
     for(const child of dir.dirs){
       const open=searching||!collapsed.has(child.path)
-      lines.push(`<button type="button" class="tree-dir" ${indent} aria-expanded="${open}" data-act="folder:${esc(encodeURIComponent(child.path))}" title="${esc(child.path)}">
-        ${icon(open?'chevron-down':'chevron-right')}${icon(open?'folder-open':'folder')}<b>${esc(child.name)}</b><small aria-label="${child.done}${tr(' van ')}${child.count} ${tr('bestanden goedgekeurd')}">${child.done}/${child.count}</small></button>`)
+      lines.push(`<div class="dir-row"><button type="button" class="tree-dir" ${indent} aria-expanded="${open}" data-act="folder:${esc(encodeURIComponent(child.path))}" title="${esc(child.path)}">
+        ${icon(open?'chevron-down':'chevron-right')}${icon(open?'folder-open':'folder')}<b>${esc(child.name)}</b><small aria-label="${child.done}${tr(' van ')}${child.count} ${tr('bestanden goedgekeurd')}">${child.done}/${child.count}</small></button>${visual(child)}</div>`)
       if(open)visit(child,depth+1)
     }
     for(const file of dir.files){
       const active=path===file.path&&file.entries.some(p=>p.index===selected)
       const multi=file.parts.length>1,open=searching||!collapsed.has(file.path)
       const source=doc.files[file.fileIndex]
-      const tip=esc(file.path+(source.status==='D'?tr(' · Verwijderd'):'')+' · '+file.label)
+      const tip=esc(file.path+fileSuffix(source)+' · '+file.label)
       lines.push(`<div class="tree-file ${active?'active':''}" ${indent}>
         ${multi?`<button type="button" data-act="folder:${esc(encodeURIComponent(file.path))}" class="branch-toggle" aria-label="${tr('Onderdelen van')} ${esc(file.name)}" aria-expanded="${open}">${icon(open?'chevron-down':'chevron-right')}</button>`:'<span class="branch-gap"></span>'}
         <button type="button" data-act="file:${file.fileIndex}" class="tree-pick" aria-current="${active}" title="${tip}">
-          ${icon('file-code-2')}<span><b>${fileLabel(source,esc,file.name)}</b><small>${esc(file.label)}</small></span>${mark(file)}
+          ${icon(addedFile(source)?'file-plus':'file-code-2')}<span><b>${fileLabel(source,esc,file.name)}</b><small>${esc(file.label)}</small></span>${mark(file)}
         </button></div>`)
       if(multi&&open)for(const p of file.entries){
         const g=doc.groups[p.index],here=active&&p.index===selected
@@ -125,6 +147,8 @@ export function renderTree(tree,{doc,selected,path,collapsed,icon,esc,searching}
       }
     }
   }
+  if(tree.root.count)lines.push(`<button type="button" class="tree-dir tree-root${activeFolder===''?' active':''}" aria-current="${activeFolder===''}" style="--level:0" data-act="dirVisual:">
+    ${icon('folder-open')}<b>/</b><small>${tr('Visuals')} · ${tr('Diagram')}</small>${icon('workflow')}</button>`)
   visit(tree.root,0)
   return lines.join('')
 }

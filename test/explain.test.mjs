@@ -5,9 +5,10 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {git} from '../lib/git.mjs'
 import {start} from '../engine.mjs'
-import {readExplanation} from '../lib/explain.mjs'
+import {readExplanation,explanationPrompt} from '../lib/explain.mjs'
 import {claudeError} from '../lib/agents.mjs'
 import {explanationTarget,createExplanations} from '../web/explain.js'
+import {outdated} from '../web/screenshots.js'
 
 const answer={before:'Drempel 75.',after:'Drempel 50.',evidence:'checkout gebruikt deliveryFee.',possible:'Sommige kopers betalen minder.',check:'Controleer 49 en 50.'}
 const id='40000000-0000-4000-8000-000000000001'
@@ -29,7 +30,7 @@ async function repo(t){
   let work=async()=>({answer:JSON.stringify(answer),session:id})
   const service=await start({dbPath:':memory:',invoke:async(provider,dir,request,signal)=>{
     if(request.list)return [{id,label:'Levering'}]
-    if(request.analysis)return {answer:'{"groups":[{"title":"Verzending","summary":"Bedrag","ids":[0,1]}]}'}
+    if(request.analysis&&request.prompt.includes('Groepeer genummerde'))return {answer:'{"groups":[{"title":"Verzending","summary":"Bedrag","ids":[0,1]}]}'}
     calls.push({provider,request})
     return work(signal)
   }})
@@ -42,7 +43,7 @@ async function repo(t){
   return {root,put,code,doc,calls,call,setWork:fn=>work=fn}
 }
 
-test('whole explanation uses linked provider, only reads, includes callers and never approves or submits a custom edit',async t=>{
+test('whole explanation isolates the linked provider, only reads, includes callers and never approves or submits a custom edit',async t=>{
   const {root,doc,calls,call,code}=await repo(t)
   const before=await git(root,['status','--porcelain'])
   await call('sessions')
@@ -52,7 +53,8 @@ test('whole explanation uses linked provider, only reads, includes callers and n
   assert.equal(calls.length,1)
   const {provider,request}=calls[0]
   assert.equal(provider,'codex')
-  assert.equal(request.session,id)
+  assert.equal(request.session,undefined)
+  assert.equal(request.analysis,true)
   assert.equal(request.edit,false)
   assert.doesNotMatch(request.prompt,/arbitrary-edit-instruction/)
   const payload=JSON.parse(request.prompt.split('\n').at(-1))
@@ -66,23 +68,45 @@ test('whole explanation uses linked provider, only reads, includes callers and n
   assert.equal(after.sessionLabels.codex,'Levering')
 })
 
-test('block explanation sends exactly one hunk, reuses its session on follow-up and approval is separate',async t=>{
-  const {doc,calls,call}=await repo(t)
+test('block explanation sends exactly one hunk, keeps follow-up chat separate and approval is separate',async t=>{
+  const {doc,calls,call,setWork}=await repo(t)
   const hunk=doc.files.find(f=>f.path==='delivery.ts').hunks[0].id
+  const sections=[{side:'new',from:1,to:1,explanation:'De grens voor gratis levering daalt naar 50.'}]
+  setWork(async()=>({answer:JSON.stringify({...answer,sections}),session:id}))
   await assert.rejects(call('explain',{hunk:'foreign'}),/leesbaar blok/)
   await assert.rejects(call('explain',{id:'foreign'}),/leesbaar onderdeel/)
   assert.equal(calls.length,0)
   const result=await call('explain',{provider:'claude',hunk})
+  assert.deepEqual(result.explanation.sections,sections)
+  setWork(async()=>({answer:JSON.stringify(answer),session:id}))
   assert.equal(calls[0].provider,'claude')
   assert.equal(calls[0].request.edit,false)
-  assert.equal(result.sessions.claude,id)
+  assert.equal(result.sessions,undefined)
+  assert.equal(calls[0].request.analysis,true)
   assert.deepEqual(JSON.parse(calls[0].request.prompt.split('\n').at(-1)).diff.map(h=>h.path),['delivery.ts'])
   const chat=await call('chat',{provider:'claude',hunk,question:'En de grenswaarde?'})
-  assert.equal(calls[1].request.session,id)
+  assert.equal(calls[1].request.session,undefined)
   assert.equal(calls[1].request.edit,false)
   assert.doesNotMatch(calls[1].request.prompt,/price.ts/)
   assert.deepEqual(chat.approved,[])
   assert.deepEqual((await call('approve',{hunk})).approved,[hunk])
+})
+
+test('block steps use the displayed old and new file numbers and stay inside the supplied diff',()=>{
+  const h={path:'import.ts',oldStart:70,newStart:9,lines:[' start','-old','+loop','+match',' end','+save','\\ No newline at end of file']}
+  const prompt=explanationPrompt([h],null,true)
+  assert.match(prompt,/sections/)
+  assert.equal(JSON.parse(prompt.split('\n').at(-1)).diff[0].diff,'70|9  start\n71| -old\n|10 +loop\n|11 +match\n72|12  end\n|13 +save')
+  const loop={side:'new',from:10,to:11,explanation:'Koppel de regels.'}
+  const removed={side:'old',from:71,to:71,explanation:'De oude stap vervalt.'}
+  const save={side:'new',from:13,to:13,explanation:'Sla op.'}
+  const reply=JSON.stringify({...answer,sections:[save,loop,removed,loop,null,{...loop,to:99},
+    {...loop,from:12,to:12},{...loop,from:11,to:10},{...save,side:'other'}]})
+  assert.deepEqual(readExplanation(reply,h),{...answer,sections:[removed,loop,save]})
+  assert.deepEqual(readExplanation(reply),answer)
+  assert.deepEqual(readExplanation(JSON.stringify(answer),h),answer)
+  const long={...h,lines:[' start','+loop','+'+'x'.repeat(48000),'+save']}
+  assert.deepEqual(readExplanation(reply,long),{...answer,incomplete:true})
 })
 
 test('stale or cancelled explanations do not bind a new session or make any decisions',async t=>{
@@ -96,7 +120,7 @@ test('stale or cancelled explanations do not bind a new session or make any deci
     await put('price.ts','export const price = 4\n')
     return {answer:JSON.stringify(answer),session:id}
   })
-  await assert.rejects(call('explain'),/Vernieuw/)
+  await assert.rejects(call('explain'),/gewijzigd/)
   const fresh=await call('open')
   assert.deepEqual(fresh.sessions,{})
   assert.deepEqual(fresh.approved,[])
@@ -115,9 +139,11 @@ test('rendering separates scope, provider, session and revision, with no executa
   const notes=createExplanations({getContext:()=>context,name:p=>p,icon:()=>'',esc:escape,message:escape,btn:(a,t)=>a+' '+t})
   assert.match(notes.button(),/Leg wijziging uit/)
   assert.match(notes.button('one'),/Leg dit blok uit/)
-  notes.save(local,{answer:{...answer,before:'<script>test</script>'}})
+  notes.save(local,{answer:{...answer,before:'<script>test</script>',sections:[
+    {side:'new',from:10,to:15,explanation:'<script>loop</script>'},{side:'old',from:20,to:20,explanation:'Vervallen.'}]}})
   const html=notes.body('one')
   assert.doesNotMatch(html,/<script>/)
+  assert.match(html,/Stap voor stap.*Nu · Regels 10–15.*&lt;script>loop.*Voorheen · Regel 20/s)
   for(const s of ['Wat verandert er?','Wat is de impact?','Waar moet je op letten?','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen','acceptExplanation:one Goedkeuren'])assert.ok(html.includes(s),s)
   assert.equal(notes.body('all'),'')
   assert.equal(notes.body('two'),'')
@@ -133,6 +159,64 @@ test('rendering separates scope, provider, session and revision, with no executa
   assert.equal(notes.body('one'),'')
   assert.deepEqual(readExplanation('```json\n'+JSON.stringify(answer)+'\n```'),answer)
   assert.throws(()=>readExplanation('{"before":"onvolledig"}'),/volledige uitleg/)
+})
+
+test('an explanation can finish while linked chat holds the session and project locks',async t=>{
+  const {call,calls,setWork}=await repo(t)
+  await call('sessions')
+  await call('link',{session:id})
+  const started=Promise.withResolvers(),release=Promise.withResolvers()
+  setWork(async()=>{
+    started.resolve()
+    await release.promise
+    return {answer:'OK',session:id}
+  })
+  const chat=call('chat',{question:'Wat verandert er?'})
+  try{
+    await Promise.race([started.promise,chat])
+    setWork(async()=>({answer:JSON.stringify(answer)}))
+    const result=await call('explain',{taskId:'independent'})
+    assert.deepEqual(result.explanation,answer)
+    assert.equal(calls[0].request.session,id)
+    assert.equal(calls[1].request.session,undefined)
+  }finally{
+    release.resolve()
+    await chat
+  }
+})
+
+test('parallel reviews isolate both providers, cancellation and approvals', {timeout:60000},async t=>{
+  const {doc,call,calls,setWork}=await repo(t)
+  for(const provider of ['codex','claude']){
+    await call('sessions',{provider})
+    await call('link',{provider,session:id})
+  }
+  const started=Promise.withResolvers(),release=Promise.withResolvers()
+  setWork(async signal=>{
+    if(calls.length===2)started.resolve()
+    await release.promise
+    return {answer:JSON.stringify({scenario:'60',before:['4'],after:['0'],check:'50'}),session:id}
+  })
+  const a=call('explain',{taskId:'a'})
+  const b=call('explain',{provider:'claude',taskId:'b',visual:true})
+  const stopped=assert.rejects(a,/gestopt/)
+  try{
+    await Promise.race([started.promise,a,b])
+    assert.equal(calls.length,2)
+    for(const {request} of calls){
+      assert.equal(request.analysis,true)
+      assert.equal(request.edit,false)
+      assert.equal(request.session,undefined)
+    }
+    await call('stop',{taskId:'a'})
+    await call('approve',{hunk:doc.groups[0].ids[0]})
+  }finally{release.resolve()}
+  await stopped
+  const {visual}=await b
+  const after=await call('open')
+  assert.deepEqual(after.sessions,{codex:id,claude:id})
+  assert.deepEqual(after.approved,[doc.groups[0].ids[0]])
+  assert.deepEqual(after.groups[0].visual,visual)
 })
 
 test('visuals are read-only, persisted and tied to the selection and comparison',async t=>{
@@ -154,4 +238,26 @@ test('visuals are read-only, persisted and tied to the selection and comparison'
   assert.deepEqual(changed.approved,[])
   assert.deepEqual(changed.groups.find(g=>g.id===visual.id).visual,visual)
   assert.notEqual(changed.revision,visual.revision)
+  assert.equal(outdated(changed,changed.groups.find(g=>g.id===visual.id),visual),false)
+})
+
+test('root diagrams validate the visible blocks and persist independently of item diagrams',async t=>{
+  const {doc,calls,call,setWork}=await repo(t)
+  const diagram={scenario:'60',before:['75'],after:['50'],check:'50'}
+  setWork(async()=>({answer:JSON.stringify(diagram)}))
+  const folderIds=doc.groups[0].ids
+  const body={visual:true,folder:'',folderIds}
+  await assert.rejects(call('explain',{...body,folder:'elsewhere'}),/leesbaar blok/)
+  await assert.rejects(call('explain',{...body,folderIds:['foreign']}),/leesbaar blok/)
+  assert.equal(calls.length,0)
+  const {visual}=await call('explain',body)
+  assert.deepEqual(visual.ids,[...folderIds].sort())
+  assert.equal(JSON.parse(calls[0].request.prompt.split('\n').at(-1)).diff.length,2)
+  const after=await call('open')
+  assert.deepEqual(after.folderVisuals,[visual])
+  assert.equal(after.groups[0].visual,undefined)
+  assert.equal(outdated(after,{folder:'',ids:[...folderIds].sort()},visual),false)
+  assert.equal(outdated(after,{folder:'',ids:folderIds.slice(1)},visual),true)
+  await call('approve',{hunk:folderIds[0]})
+  await assert.rejects(call('explain',{...body,onlyOpen:true}),/leesbaar blok/)
 })

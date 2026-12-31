@@ -1,3 +1,4 @@
+import {setTimeout as delay} from 'node:timers/promises'
 import {mkdir} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
@@ -12,11 +13,12 @@ import {overlapping} from './lib/attribution.mjs'
 import {flat,annotate} from './lib/analysis.mjs'
 import {dependencyReceipt,reviewChanges,inspectImpact,orderGroups,layer} from './lib/impact.mjs'
 import {capture} from './lib/timeline.mjs'
+import {screenshotPlan} from './lib/screenshots.mjs'
 import {deskActions,fresh,work} from './lib/desk.mjs'
 import {store,approve,view,projectKey} from './lib/store.mjs'
 import {sameDir,sessionId} from './lib/sessions.mjs'
 import {localProjects,sessionProjects} from './lib/projects.mjs'
-import {explanationPrompt,readExplanation,readVisual} from './lib/explain.mjs'
+import {folderGroup,explanationPrompt,readExplanation,readVisual} from './lib/explain.mjs'
 import {agent,available,promptFor,planPrompt,readPlan,claudeLogin} from './lib/agents.mjs'
 
 function ensure(condition,reason){if(!condition)throw Error(reason)}
@@ -81,7 +83,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
     for(const g of data.groups)g.layer=[...new Set(g.paths.map(layer))].join(' · ')
     return {...data,timeline:storage.timeline(doc),order:orderGroups(data.groups)}
   }
-  async function api(route,b,onDelta){
+  async function api(route,b,onDelta,background){
     if(route==='init')return {recent:storage.recent(),available,mainRoot}
     if(route==='cancelClaudeLogin'){
       authenticating?.abort()
@@ -124,7 +126,11 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       return expose(d)
     }
     if(route==='stopPull'){jobs.get('pull')?.abort();return {ok:true}}
-    ensure([...deskActions,'selection','check','stop','impact','fileBase','sessions','conversation','openSession','toggle','link','approve','chat','plan','explain'].includes(route),'Onbekende actie.')
+    ensure([...deskActions,'screenshotPlan','selection','check','stop','impact','fileBase','sessions','conversation','openSession','toggle','link','approve','chat','plan','explain'].includes(route),'Onbekende actie.')
+    if(route==='stop'&&b.taskId!==undefined){
+      jobs.get('analysis:'+b.taskId)?.abort()
+      return {ok:true}
+    }
     const key=projectKey(b),doc=cache.get(key)
     if(!doc||doc.revision!==b.revision){
       if(route==='check')return {stale:true}
@@ -133,7 +139,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
     const {root,base}=doc
     const load=(path,ref)=>read(path,ref,doc.pull)
     if(doc.pull){
-      ensure(!['preview','perform','quality','tasks'].includes(route)&&!(route==='chat'&&b.edit),'Pull requests zijn alleen-lezen in Trace.')
+      ensure(!['preview','perform','quality','tasks','screenshotPlan'].includes(route)&&!(route==='chat'&&b.edit),'Pull requests zijn alleen-lezen in Trace.')
       if(route==='check')return {stale:seen.get(key)!==storage.version(doc)}
     }
     if(route==='selection')return expose(doc)
@@ -141,8 +147,16 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       changes.follow(doc.root)
       return {stale:seen.get(key)!==storage.version(doc)||await changes.stale(doc,b.background===true)||await selection.changed(doc,b)}
     }
-    if(route==='stop'){jobs.get(root)?.abort();return {ok:true}}
+    if(route==='stop'){
+      const job=jobs.get(root)||jobs.get('analysis:'+root)
+      job?.abort()
+      return {ok:true}
+    }
     if(deskActions.includes(route)){
+      if(background){
+        const review=await selection.select(doc,b,true)
+        return work({route,doc,b,storage,invoke,load,expose,review,...background})
+      }
       ensure(!jobs.has(root),'Er loopt al een opdracht voor dit project.')
       const controller=new AbortController()
       jobs.set(root,controller)
@@ -164,8 +178,17 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
     }
     const review=['sessions','link'].includes(route)?doc:await selection.select(doc,b,true)
     const chunks=flat(review)
-    const group=review.groups?.find(g=>g.id===b.id)
-    const chosen=group?chunks.filter(h=>group.ids.includes(h.id)):[]
+    const folder=(route==='screenshotPlan'||route==='explain'&&b.visual===true)&&b.folder!==undefined
+    const group=folder?folderGroup(review,chunks,b):review.groups?.find(g=>g.id===b.id)
+    const selectedIds=new Set(group?.ids)
+    const chosen=chunks.filter(h=>selectedIds.has(h.id))
+    if(route==='screenshotPlan'){
+      ensure(group&&!group.blocked,'Kies een onderdeel.')
+      const paths=[...new Set(chosen.filter(h=>!h.omitted).map(h=>h.path))]
+      const plan=await screenshotPlan(doc,paths)
+      await fresh(doc)
+      return plan
+    }
     if(route==='fileBase'){
       ensure(chosen.some(h=>h.id===b.hunk&&!h.omitted),'Blok buiten de selectie.')
       return baseLines(doc,b.hunk)
@@ -183,7 +206,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       if(choices.size>12)choices.delete(choices.keys().next().value)
       return groups
     }
-    ensure(!jobs.has(root),'Er loopt al een opdracht voor dit project.')
+    ensure(background||!jobs.has(root),'Er loopt al een opdracht voor dit project.')
     if(route==='link'){
       const item=choices.get(listKey)?.get(b.session)
       ensure(b.session===''||sessionId.test(b.session)&&item,'Kies een beschikbare sessie uit de lijst.')
@@ -217,7 +240,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
     }
     ensure(['approve','chat','plan','explain'].includes(route),'Onbekende actie.')
     let lock
-    if(route==='chat'||route==='explain'){
+    if(route==='chat'){
       ensure(['codex','claude'].includes(b.provider),'Kies een agent.')
       const session=state.sessions[b.provider]||''
       if(b.session!==undefined)ensure(b.session===session,'De gekoppelde sessie is veranderd. Vernieuw de review.')
@@ -227,8 +250,8 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       }
     }
     const controller=new AbortController()
-    jobs.set(root,controller)
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(12*60*1000)])
+    if(!background)jobs.set(root,controller)
+    const signal=background?.signal||AbortSignal.any([controller.signal,AbortSignal.timeout(12*60*1000)])
     try{
       const latest=await collect(root,base,doc.pull)
       if(latest.revision!==doc.revision)throw staleReview('De code is intussen gewijzigd. Vernieuw eerst je review.')
@@ -268,20 +291,21 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
         const plan=[]
         const goal=String(b.goal||'').slice(0,1800)
         for(const batch of batches){
-          const {answer}=await invoke(b.provider,root,{analysis:true,prompt:planPrompt(batch,goal,b.language)},signal)
+          const {answer}=await invoke(b.provider,root,{analysis:true,edit:false,prompt:planPrompt(batch,goal,b.language)},signal)
           plan.push(...readPlan(answer,batch))
         }
         const now=await load(root,base)
         if(now.revision!==doc.revision)throw staleReview('De code wijzigde tijdens de analyse. Vernieuw de review.')
+        const latest=await background.latest(doc)
         if(review.scope.mode!=='all'){
           const visible=new Set(chunks.map(h=>h.id))
-          for(const old of state.plan){
+          for(const old of latest.plan){
             const ids=old.ids.filter(id=>!visible.has(id))
             if(ids.length)plan.push({...old,ids})
           }
         }
-        Object.assign(state,{goal,plan,ai:true})
-        storage.put(doc,state)
+        Object.assign(latest,{goal,plan,ai:true})
+        storage.put(doc,latest)
         return expose(now)
       }
       const standalone=route==='chat'&&b.withoutDiff===true&&!b.hunk&&!!state.sessions[b.provider]
@@ -293,30 +317,25 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
         ensure(parts.length&&parts.every(h=>!h.omitted),'Kies een leesbaar blok uit dit onderdeel.')
         const context=await inspectImpact(doc,parts).catch(()=>null)
         ensure(!signal.aborted,'Uitleg gestopt.')
-        const session=state.sessions[b.provider]
-        const result=await invoke(b.provider,root,{session,sessionDir:state.sessionDirs?.[b.provider],edit:false,
-          prompt:explanationPrompt(parts,context,b.hunk!==undefined,new Set(doc.files.map(f=>f.path)),b.language,visual)},signal)
+        const result=await invoke(b.provider,root,{analysis:true,edit:false,
+          prompt:explanationPrompt(parts,context,b.hunk!==undefined,new Set(doc.files.map(f=>f.path)),b.language,visual,folder)},signal)
         ensure(!signal.aborted,'Uitleg gestopt.')
-        const explanation=visual?readVisual(result.answer):readExplanation(result.answer)
-        if((await collect(root,base,doc.pull)).revision!==doc.revision)throw staleReview('De code is gewijzigd. Vernieuw eerst je review.')
+        const explanation=visual?readVisual(result.answer):readExplanation(result.answer,b.hunk===undefined?undefined:parts[0])
+        await fresh(doc)
         ensure(!signal.aborted,'Uitleg gestopt.')
-        const fresh=storage.get(doc)
-        ensure(fresh.sessions[b.provider]===session,'De gekoppelde sessie is veranderd. Vernieuw je review.')
-        if(!session&&result.session){
-          fresh.sessions[b.provider]=result.session
-          if(doc.pull){fresh.sessionDirs??={};fresh.sessionDirs[b.provider]=root}
-          fresh.sessionLabels??={}
-          fresh.sessionLabels[b.provider]=(visual?'Visual · ':'Uitleg · ')+group.title
-        }
         if(visual){
+          const current=await background.latest(doc)
           const entry={id:group.id,paths:group.paths,title:group.title,revision:doc.revision,provider:b.provider,
             time:Date.now(),diagram:explanation}
-          fresh.visuals=[entry,...(fresh.visuals||[]).filter(v=>v.id!==group.id)].slice(0,40)
+          if(folder){
+            Object.assign(entry,{folder:group.folder,ids:group.ids})
+            if(review.scope?.visualSelection)entry.selection=review.scope.visualSelection
+          }
+          current.visuals=[entry,...(current.visuals||[]).filter(v=>v.id!==group.id||folder&&v.selection!==entry.selection)].slice(0,40)
+          storage.put(doc,current)
+          return {explanation,visual:entry}
         }
-        if(visual||!session&&result.session){
-          storage.put(doc,fresh)
-        }
-        return {explanation,visual:visual?fresh.visuals[0]:undefined,sessions:fresh.sessions,sessionLabels:fresh.sessionLabels||{}}
+        return {explanation}
       }
       const q=String(b.question||'').trim()
       ensure(q&&q.length<=8000,'Schrijf een vraag van maximaal 8000 tekens.')
@@ -360,7 +379,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       }
       storage.put(doc,state)
       return expose(after)
-    }finally{jobs.delete(root);if(lock)storage.release(lock)}
+    }finally{if(!background)jobs.delete(root);if(lock)storage.release(lock)}
   }
   const updates=new Set(['link','toggle','approve','chat','plan','explain','quality','assessment','second','note','resolve','perform'])
   async function serialized(route,b,onDelta){
@@ -372,6 +391,25 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
     // is linked from a different checkout. This lock guards the worktree.
     const current=cache.get(projectKey(b))
     const key=current?.pull?'pull|'+projectKey(current):'project|'+(process.platform==='win32'?b.root.toLowerCase():b.root)
+    if(['plan','explain','assessment','second'].includes(route)){
+      const id='analysis:'+(b.taskId??b.root)
+      ensure(!jobs.has(id),'Er loopt al een opdracht voor dit project.')
+      const controller=new AbortController()
+      jobs.set(id,controller)
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(12*60*1000)])
+      let locked=false
+      // Only serialize the final merge with writers. Never hold a lock during inference.
+      async function latest(doc){
+        while(!signal.aborted&&!(locked=storage.claim(key))){
+          do{await delay(80)}while(!signal.aborted&&storage.busy(key))
+          if(!signal.aborted)await fresh(doc)
+        }
+        ensure(!signal.aborted,'Opdracht gestopt.')
+        return storage.get(doc)
+      }
+      try{return await api(route,b,onDelta,{signal,latest})}
+      finally{if(locked)storage.release(key);jobs.delete(id)}
+    }
     ensure(storage.claim(key),'Een opdracht voor dit project is nog bezig. Wacht tot die klaar is.')
     try{return await api(route,b,onDelta)}finally{storage.release(key)}
   }

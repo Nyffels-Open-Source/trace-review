@@ -32,6 +32,7 @@
 .code-sheet .patch .hunk{border-bottom:1px solid var(--line)}
 .code-cell{display:flex;gap:6px;padding:1px 12px 1px 5px;font:14px/20px var(--mono);letter-spacing:0;tab-size:4;min-height:22px}
 .code-cell span,.code-cell>i{flex:none;color:var(--dim);text-align:right;width:5ch;user-select:none;font:12px/20px var(--mono)}
+.one-sided .code-cell>span:empty{display:none}
 .code-cell>i{width:1.5ch;text-align:center;font-size:14px}
 .code-cell code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;flex:1}
 .code-cell.added{background:var(--mint)}

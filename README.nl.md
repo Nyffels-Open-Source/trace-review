@@ -2,13 +2,15 @@
 
 [English overview](README.md) · [Bouwen vanaf de broncode](#ontwikkeling) · [Bijdragen](AGENTS.md) · [MIT-licentie](LICENSE)
 
-Met Trace bekijk je lokale Git-wijzigingen en pull requests in een Windows-app. Je kunt zonder AI beginnen. Kies **Overzicht → Start review** voor een begeleide review. Wil je code bespreken, koppel dan een gesprek met Codex of Claude Code. Via de taalknop bovenaan wissel je tussen Nederlands, Engels en Frans.
+Met Trace bekijk je lokale Git-wijzigingen en pull requests op Windows, Linux en macOS. Je kunt zonder AI beginnen. Kies **Overzicht → Start review** voor een begeleide review. Wil je code bespreken, koppel dan een gesprek met Codex of Claude Code. Via de taalknop bovenaan wissel je tussen Nederlands, Engels en Frans.
 
 ## Starten
 
 Heb je alleen de broncode, volg dan eerst de [bouwinstructies](#ontwikkeling). Dubbelklik op **dist\Trace.exe** om Trace te starten. Je kunt ook een Git-projectmap op Trace.exe slepen of vanuit de app **Ctrl+O** gebruiken. Houd de mappen `ui`, `runtime` en `licenses` bij het programma.
 
-Trace is een Windows x64-app. Het venster toont de meegeleverde interface met Microsoft WebView2. Het lokale reviewproces leest opdrachten via een privéverbinding met de app. Je hebt geen browsertabblad, lokale webserver of terminal nodig. Bij het sluiten stopt het reviewproces. Als er een AI-opdracht loopt, vraagt Trace eerst of je die wilt stoppen.
+[Build Trace](https://github.com/Nyffels-Open-Source/trace-review/actions/workflows/desktop.yml) bouwt na elke push naar `main` en kan ook handmatig worden gestart. De downloads blijven 14 dagen beschikbaar. Pak het volledige archief uit. Start op Windows x64 `Trace.exe`, op Linux x64 `./Trace-linux-x64/Trace` en op macOS met Apple Silicon `Trace.app`. De macOS-versie heeft een ad-hocondertekening en is niet door Apple genotariseerd.
+
+Windows gebruikt WebView2. Linux en macOS gebruiken Electron met dezelfde interface. Het lokale reviewproces leest opdrachten via een privéverbinding met de app. Je hebt geen browsertabblad, lokale webserver of terminal nodig. Bij het sluiten stopt het reviewproces. Als er een AI-opdracht loopt, vraagt Trace eerst of je die wilt stoppen.
 
 In [Ontwerp en validatie](ONTWERP.md) lees je waarom de interface zo is opgebouwd, welke onderzoeken zijn gebruikt en wat er is getest.
 
@@ -67,7 +69,9 @@ In de lokale SQLite-database bewaart Trace ook opmerkingen, AI-beoordelingen, ma
 
 **Code** benut de volledige paneelbreedte. Met **Schermvullend** of **F11** neemt de vergelijking het hele scherm in. **Esc** of nogmaals **F11** herstelt het venster.
 
-Kies **Heel bestand** om de wijziging in context te zien, of **Wijzigingen** voor alleen de blokken van dit onderdeel. **Onder elkaar** en **Naast elkaar** werken in beide weergaven. Trace onthoudt beide keuzes. In de volledige weergave kun je bij meerdere bestanden het pad boven de code aanklikken. De pijlen springen naar het vorige of volgende blok van het onderdeel. Wijzigingen uit andere onderdelen blijven herkenbaar en krijgen hier geen goedkeurknop.
+Nieuwe bestanden herken je in **Mappen** aan de groene naam en het plusje. Verwijderde bestandsnamen zijn doorgestreept. Trace toont de volledige inhoud in één kolom, groen bij toevoegingen en rood bij verwijderingen.
+
+Kies bij gewijzigde bestanden **Heel bestand** om de wijziging in context te zien, of **Wijzigingen** voor alleen de blokken van dit onderdeel. **Onder elkaar** en **Naast elkaar** werken in beide weergaven. Trace onthoudt beide keuzes. In de volledige weergave kun je bij meerdere bestanden het pad boven de code aanklikken. De pijlen springen naar het vorige of volgende blok van het onderdeel. Wijzigingen uit andere onderdelen blijven herkenbaar en krijgen hier geen goedkeurknop.
 
 De ongewijzigde regels komen uit de Git-versie van de geopende review. Vernieuw met **R** na externe wijzigingen. De volledige weergave verandert de selectie voor de chat niet.
 
@@ -87,19 +91,25 @@ De lijst opent standaard in **Mappen**. Klik op een map om ze open of dicht te k
 
 Met **Functionele wijzigingen** zie je dezelfde review per onderdeel. Trace onthoudt de laatste weergave. Bij het wisselen blijven je selectie, de goedgekeurde blokken en de voortgang van de review behouden. Eén onderdeel kan meerdere bestanden omvatten. De knop onderaan keurt het hele onderdeel goed. Met **Blok goedkeuren** beperk je je beslissing tot het getoonde diffblok.
 
-## Visuals
+## Visuals en diagrammen
 
-Open **Visuals → Visual aanvragen** bij een onderdeel. De gekozen agent krijgt de zichtbare diffblokken van dat onderdeel en beperkte impactinformatie in leesmodus. Je ziet één scenario met het eerdere en nieuwe gedrag naast elkaar en een controle die je zelf kunt uitvoeren. Het schema is een AI-inschatting, geen screenshot of testresultaat.
+Klik in **Mappen** op **/** of op het pictogram naast een map. Je ziet **Visuals** en **Diagram** in het gewone reviewpaneel. Je zoekfilter geldt ook voor submappen. Met **Open** tellen alleen niet-goedgekeurde blokken mee. Klik op een bestand om verder te reviewen. Dat kan terwijl Trace een screenshot of diagram maakt.
 
-**Actueel** betekent dat de blokken en de Git-vergelijking overeenkomen. Ook een wijziging in een ander bestand maakt het schema **Verouderd**. Kies **Visual vernieuwen** om het te vervangen. Bij een mislukte aanvraag blijft het vorige schema bewaard. Trace bewaart maximaal 40 schema’s per vergelijking in de lokale reviewdatabase. Bij een andere groepering of selectie kan een schema niet meer bij het onderdeel passen.
+Kies **Visuals → Screenshots aanvragen** om de opname op de achtergrond te starten. Navigeren en het vernieuwen van de review starten geen opname. **Visuals** toont maximaal vier passende pagina’s. De selectie bepaalt welke pagina’s Trace zoekt. Je ziet telkens de volledige pagina, ook als daar andere wijzigingen op staan. De beelden blijven in het geheugen van de review. Bij pull requests maakt Trace geen screenshots.
 
-Onder **Screenshots** kun je voor **Voorheen** en **Nu** apart een venster vastleggen of een PNG, JPEG of WebP kiezen. Open zelf de juiste versie en controleer het beeld op gevoelige gegevens. Trace neemt één beeld op en stopt het delen. Klik op een beeld om het te vergroten. De beelden blijven lokaal in het WebView-profiel en gaan niet naar de agent. De status vergelijkt de code sinds het toevoegen. Trace kan niet vaststellen welke versie op een screenshot staat. De tab toont **Verouderd** zodra één beeld of het schema achterloopt.
+Voor statische HTML en gekoppelde CSS toont Trace **Voorheen** vanuit de vergelijkingsbasis en **Nu** vanuit de werkmap. Scripts blijven uitgeschakeld. Bij herkenbare Angular-, Next.js- en Vite-routes zoekt Trace de poort en opent het de huidige pagina op een al draaiende lokale ontwikkelserver. Trace kan de Git-versie van die server niet verifiëren. Trace start geen projectcommando’s.
+
+Vraagt de pagina om aanmelding? Kies **Inloggen** en controleer het adres bovenaan het privévenster. Meld je rechtstreeks bij de applicatie aan. Zodra je terug bent op de gevraagde pagina, maakt Trace automatisch de screenshots. Kom je op een dashboard terecht, kies dan **Ik ben ingelogd, ga verder**. Sluit het aanmeldvenster om te annuleren. De privésessie eindigt als je het reviewtabblad sluit.
+
+**Er is niets visueels gewijzigd** verschijnt als Trace geen visuele wijzigingen herkent of beide opnames gelijk zijn. De detectie kan indirecte effecten missen. Als een pagina, server of aanmelding ontbreekt, toont Trace een melding.
+
+Met **Diagram → Diagram aanvragen** krijgt de agent de zichtbare blokken en beperkte impactinformatie in leesmodus. Je ziet een inschatting van het gedrag voor en na de wijziging. Controleer bij mappen ook het aantal bestanden, blokken en overgeslagen blokken. **Diagram vernieuwen** vervangt het schema na een geslaagde aanvraag. Trace bewaart maximaal 40 schema’s per vergelijking. Trace controleert of het diagram nog bij de geselecteerde blokken past en markeert bestaande screenshots als **Verouderd** als de bijbehorende blokken wijzigen. Kies **Screenshots vernieuwen** om ze opnieuw te maken.
 
 ## Uitleg bij de code
 
-Kies **Leg wijziging uit** voor het hele geselecteerde onderdeel, ook als je maar één bestand ziet. **Leg dit blok uit** behandelt alleen het bijbehorende diffblok. Beide werken in **Impact** en **Code**. Eén klik verstuurt de geselecteerde diff en een beperkte lijst met vindplaatsen naar de gekozen agent in leesmodus. De app gebruikt de gekoppelde sessie of start er één voor je eerste vraag. Het antwoord verschijnt bij de code, met het eerdere en nieuwe gedrag, concrete verwijzingen, mogelijke gevolgen en een zinvolle controle. Een agent kan zich vergissen.
+Kies **Leg wijziging uit** voor het hele geselecteerde onderdeel, ook als je maar één bestand ziet. **Leg dit blok uit** behandelt alleen het bijbehorende diffblok. Bij meerdere stappen volgt onder het overzicht **Stap voor stap**. Daar lees je per regelbereik wat de code doet en waarom. **Nu** verwijst naar de nieuwe regelnummers en **Voorheen** naar de oude. Beide werken in **Impact** en **Code**. Eén klik verstuurt de geselecteerde diff en een beperkte lijst met vindplaatsen naar de gekozen agent in leesmodus. De app gebruikt de gekoppelde sessie of start er één voor je eerste vraag. Het antwoord verschijnt bij de code, met het eerdere en nieuwe gedrag, concrete verwijzingen, mogelijke gevolgen en een zinvolle controle. Een agent kan zich vergissen.
 
-**Doorvragen** opent de chat met dezelfde selectie in leesmodus. **Aanpassing vragen** opent het invoerveld in schrijfmodus en vraagt nog om bevestiging voor uitvoering. **Goedkeuren** geldt voor het betreffende blok of onderdeel. Uitleg vragen heeft geen invloed op de goedkeuringsstatus. Trace houdt de uitleg in het geheugen per versie van de diff, onderdeel, blok, agent en sessie. De agent kan je vraag en de uitleg bewaren in de gekozen sessie.
+**Doorvragen** opent de chat met dezelfde selectie in leesmodus. **Aanpassing vragen** opent het invoerveld in schrijfmodus en vraagt nog om bevestiging voor uitvoering. **Goedkeuren** geldt voor het betreffende blok of onderdeel. Uitleg vragen heeft geen invloed op de goedkeuringsstatus. Trace houdt de uitleg in het geheugen per versie van de diff, onderdeel, blok, agent en sessie. Uitleg, diagrammen, AI-indeling, opdrachtcontrole en tweede review draaien bij Codex en Claude Code in afzonderlijke tijdelijke sessies. Je kunt ondertussen verder reviewen en elke aanvraag apart stoppen via **AI-taken**. De gekoppelde chat ontvangt deze antwoorden niet automatisch. Gewone chatberichten en aanpassingen gebruiken wel de gekozen sessie.
 
 ## Verderwerken in een gesprek
 
@@ -136,9 +146,9 @@ De zoekactie bekijkt maximaal 8.000 bronbestanden, circa 65 MB, met een selectie
 
 ## Ontwikkeling
 
-Voor gebruik zijn Git, de .NET Desktop Runtime 10 en de WebView2 Runtime nodig. De build bevat een eigen kopie van Node.js. Voor de AI-functies heb je een aangemelde lokale Codex- of Claude Code-CLI nodig.
+Op Windows heb je Git, de .NET Desktop Runtime 10 en de WebView2 Runtime nodig. Op Linux en macOS gebruik je Git en voor C#-analyse de .NET 10-runtime. De build bevat een eigen kopie van Node.js. Voor de AI-functies heb je een aangemelde lokale Codex- of Claude Code-CLI nodig.
 
-Voor de build heb je Windows x64, de .NET 10 SDK en Node.js x64 vanaf versie 24 nodig. Sluit Trace voordat je opnieuw bouwt. Voer de volgende opdrachten uit vanuit deze map.
+Voor de build heb je de .NET 10 SDK en Node.js vanaf versie 24 nodig. Op Linux en macOS staat de app na de build in `dist/packages`. Sluit Trace voordat je opnieuw bouwt. Voer de volgende opdrachten uit vanuit deze map.
 
 ```powershell
 npm ci --ignore-scripts

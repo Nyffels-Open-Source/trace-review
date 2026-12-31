@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
@@ -154,6 +155,185 @@ internal sealed class ReviewWindow : Form
         }
     }
 
+    private readonly SemaphoreSlim captures = new(1, 1);
+    private static readonly HttpClient probe = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false, UseCookies = false, UseProxy = false
+    }) { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 1024 * 1024 };
+
+    private static async Task<(Uri Page, bool RequiresLogin)> DevelopmentPage(JsonElement plan)
+    {
+        var port = plan.GetProperty("port").GetInt32();
+        var route = plan.GetProperty("route").GetString() ?? "";
+        var marker = plan.GetProperty("marker").GetString() ?? "";
+        if (port < 1024 || port > 65535 || route.Length > 512 || route.Contains("//") ||
+            !System.Text.RegularExpressions.Regex.IsMatch(route, @"^/[A-Za-z0-9_/-]*\z") ||
+            marker.Length < 3 || marker.Length > 100) throw new IOException();
+        var origin = new Uri($"http://localhost:{port}/");
+        using var response = await probe.GetAsync(origin);
+        if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 or 401 or 403)
+            return (new Uri(origin, route), true);
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "text/html")
+            throw new IOException();
+        var index = await response.Content.ReadAsStringAsync();
+        if (!index.Contains(marker is "_next" or "/@vite/client" ? marker : "<" + marker, StringComparison.OrdinalIgnoreCase))
+            throw new IOException();
+        return (new Uri(origin, route), false);
+    }
+
+    private static string ContentType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".html" or ".htm" => "text/html; charset=utf-8", ".css" => "text/css; charset=utf-8",
+        ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif",
+        ".svg" => "image/svg+xml", ".webp" => "image/webp", ".woff" => "font/woff", ".woff2" => "font/woff2",
+        _ => "application/octet-stream"
+    };
+
+    internal static void RestrictPreview(CoreWebView2 core)
+    {
+        core.Settings.IsWebMessageEnabled = false;
+        core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.AreDefaultScriptDialogsEnabled = false;
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        core.Settings.AreDevToolsEnabled = false;
+        core.IsMuted = true;
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        core.DownloadStarting += (_, e) => e.Cancel = true;
+        core.BasicAuthenticationRequested += (_, e) => e.Cancel = true;
+    }
+
+    private readonly Dictionary<(Guid Tab, string Root, int Port), PreviewLogin> logins = new();
+
+    private readonly Dictionary<Guid, HashSet<CancellationTokenSource>> pendingLogins = new();
+
+    private void CloseLogins(Guid tab)
+    {
+        if (pendingLogins.Remove(tab, out var pending))
+            foreach (var request in pending) request.Cancel();
+        foreach (var key in logins.Keys.Where(key => key.Tab == tab).ToArray())
+            if (logins.Remove(key, out var login)) login.Close();
+    }
+
+    private static (Guid Tab, string Root, int Port) LoginKey(JsonElement data, Uri url) =>
+        (data.GetProperty("tabId").GetGuid(), data.GetProperty("root").GetString() ?? "", url.Port);
+
+    private async Task<object> Login(JsonElement data, CancellationToken token)
+    {
+        var (url, _) = await DevelopmentPage(data.GetProperty("plan"));
+        if (closing || token.IsCancellationRequested) return new { cancelled = true };
+        var key = LoginKey(data, url);
+        if (logins.TryGetValue(key, out var previous))
+        {
+            if (!previous.SignedIn) { previous.Activate(); return new { cancelled = true }; }
+            previous.Close();
+        }
+        var window = new PreviewLogin(url,
+            Localized("Inloggen voor Visuals", "Connexion pour les visuels", "Sign in for Visuals"),
+            Localized("Ik ben ingelogd, ga verder", "Connexion effectuée, continuer", "I’ve signed in, continue"));
+        logins[key] = window;
+        window.FormClosed += (_, _) => logins.Remove(key);
+        try
+        {
+            await window.Open(this, view.CoreWebView2.Environment);
+            return new { signedIn = true };
+        }
+        catch (Exception) when (window.IsDisposed) { return new { cancelled = true }; }
+        catch { window.Close(); throw; }
+    }
+
+    private async Task<object> CapturePage(JsonElement data)
+    {
+        var plan = data.GetProperty("plan");
+        var offline = plan.TryGetProperty("page", out var page);
+        Uri url;
+        if (offline)
+            url = new Uri("https://snapshot.invalid/" + string.Join("/", page.GetString()!.Split('/').Select(Uri.EscapeDataString)));
+        else
+        {
+            var live = await DevelopmentPage(plan);
+            url = live.Page;
+            if (logins.TryGetValue(LoginKey(data, url), out var session)) return await session.CapturePage(url);
+            if (live.RequiresLogin) return new { error = "redirect" };
+        }
+        var files = new Dictionary<string, byte[]>();
+        if (offline)
+        {
+            foreach (var file in plan.GetProperty("files").EnumerateObject())
+            {
+                if (files.Count >= 50 || file.Value.GetString()!.Length > 1500000) throw new IOException();
+                files[file.Name] = file.Value.GetBytesFromBase64();
+            }
+        }
+        await Task.Yield();
+        using var preview = new WebView2 { Size = new Size(1440, 900), TabStop = false, AllowExternalDrop = false };
+        Controls.Add(preview);
+        preview.SendToBack();
+        var environment = view.CoreWebView2.Environment;
+        var options = environment.CreateCoreWebView2ControllerOptions();
+        options.ProfileName = "LocalPreview";
+        options.IsInPrivateModeEnabled = true;
+        await preview.EnsureCoreWebView2Async(environment, options);
+        var core = preview.CoreWebView2;
+        core.Settings.IsScriptEnabled = !offline;
+        RestrictPreview(core);
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
+            CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested += (_, e) =>
+        {
+            if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var resource) && resource.Scheme == url.Scheme &&
+                resource.Authority == url.Authority && resource.UserInfo.Length == 0 && e.Request.Method == "GET")
+            {
+                if (!offline) return;
+                var key = Uri.UnescapeDataString(resource.AbsolutePath.TrimStart('/'));
+                if (files.TryGetValue(key, out var bytes))
+                {
+                    e.Response = environment.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK",
+                        "Content-Type: " + ContentType(key) + "\r\nCache-Control: no-store\r\n" +
+                        "Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'none'");
+                    return;
+                }
+            }
+            e.Response = environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+        };
+        var redirected = false;
+        var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        core.NavigationStarting += (_, e) =>
+        {
+            e.Cancel = !Uri.TryCreate(e.Uri, UriKind.Absolute, out var next) || next != url;
+            if (e.Cancel) redirected = true;
+        };
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (e.HttpStatusCode is 401 or 403) redirected = true;
+            loaded.TrySetResult(e.IsSuccess && e.HttpStatusCode < 400);
+        };
+        core.Navigate(url.AbsoluteUri);
+        if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15)))
+        {
+            if (!offline && redirected) return new { error = "redirect" };
+            throw new IOException();
+        }
+        if (!offline)
+        {
+            var ready = 0;
+            for (var i = 0; i < 24 && ready < 3; i++)
+            {
+                await Task.Delay(350);
+                var state = await PreviewLogin.State(core, url);
+                if (redirected || state == "redirect") return new { error = "redirect" };
+                ready = state == "ready" ? ready + 1 : 0;
+            }
+            if (ready < 3) return new { error = "redirect" };
+        }
+        else await Task.Delay(200);
+        using var png = new MemoryStream();
+        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, png).WaitAsync(TimeSpan.FromSeconds(10));
+        if (!offline && (redirected || await PreviewLogin.State(core, url) != "ready")) return new { error = "redirect" };
+        return new { png = Convert.ToBase64String(png.ToArray()) };
+    }
+
     private async void ReceiveMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (closing || e.Source != Page || engine is null) return;
@@ -168,6 +348,36 @@ internal sealed class ReviewWindow : Form
                 data.TryGetProperty("language", out var selectedLanguage) && selectedLanguage.ValueKind == JsonValueKind.String &&
                 selectedLanguage.GetString() is string code && code is "nl" or "fr" or "en")
                 language = code;
+            if (endpoint == "endPreview")
+            {
+                CloseLogins(data.GetProperty("tabId").GetGuid());
+                Reply(new { requestId, value = true });
+                return;
+            }
+            if (endpoint == "previewLogin")
+            {
+                var tab = data.GetProperty("tabId").GetGuid();
+                using var pending = new CancellationTokenSource();
+                if (!pendingLogins.TryGetValue(tab, out var requests)) pendingLogins[tab] = requests = [];
+                requests.Add(pending);
+                await Task.Yield();
+                try { Reply(new { requestId, value = await Login(data, pending.Token) }); }
+                catch { Reply(new { requestId, value = new { error = "unavailable" } }); }
+                finally
+                {
+                    requests.Remove(pending);
+                    if (requests.Count == 0) pendingLogins.Remove(tab);
+                }
+                return;
+            }
+            if (endpoint == "capturePage")
+            {
+                await captures.WaitAsync();
+                try { Reply(new { requestId, value = await CapturePage(data) }); }
+                catch (Exception) { Reply(new { requestId, value = new { error = "unavailable" } }); }
+                finally { captures.Release(); }
+                return;
+            }
             if (endpoint == "codeFullScreen")
             {
                 var enabled = request.GetProperty("data").GetProperty("enabled").GetBoolean();

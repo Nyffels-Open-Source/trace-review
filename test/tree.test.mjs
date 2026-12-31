@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildTree,revealPath,fileChoice,renderTree} from '../web/tree.js'
+import {buildTree,revealPath,fileChoice,renderTree,folderSelection} from '../web/tree.js'
 import {filtered} from '../web/review.js'
 
 function model(){
@@ -13,6 +13,18 @@ function model(){
 }
 const tree=(doc,query='',onlyOpen=false)=>buildTree(doc,filtered(doc.groups,query,onlyOpen),onlyOpen,query)
 const draw=(data,doc,collapsed=new Set())=>renderTree(data,{doc,selected:0,path:doc.files[0].path,collapsed,icon:()=>'',esc:s=>s.replaceAll('<','&lt;')})
+
+test('root and folder visuals follow search and open filters down to individual blocks',()=>{
+  const doc=model(),data=tree(doc)
+  assert.match(draw(data,doc),/data-act="dirVisual:"/)
+  assert.match(draw(data,doc),/data-act="dirVisual:web%2Fforms"/)
+  assert.deepEqual(folderSelection(data,doc,'web',false).ids,['a','b'])
+  assert.deepEqual(folderSelection(data,doc,'',false).ids,['a','b','c','d'])
+  assert.equal(folderSelection(data,doc,'',false).skipped,1)
+  assert.deepEqual(folderSelection(tree(doc,'web',true),doc,'',true).ids,['a'])
+  doc.approved.push('a')
+  assert.deepEqual(folderSelection(tree(doc,'',true),doc,'',true).ids,['c','d'])
+})
 
 test('folders retain full repository paths, disambiguate equal names and include each changed file once',()=>{
   const doc=model(),data=tree(doc)
@@ -84,4 +96,18 @@ test('filenames are escaped and tree paths are encoded safely as action identifi
   assert.match(draw(tree(doc),doc),/<del>&lt;img>.ts<\/del>/)
   assert.match(draw(tree(doc),doc),/folder:test%3Amap/)
   assert.doesNotMatch(draw(tree(doc),doc),/<img>/)
+})
+
+test('added and untracked filenames are marked independently of review status',()=>{
+  const doc=model()
+  doc.files[0].status='A'
+  doc.files[1].status='?'
+  doc.files[1].path='api/<Order>.ts'
+  doc.files[2].status='M'
+  const html=draw(tree(doc),doc)
+  assert.match(html,/<ins>Order.ts<\/ins>/)
+  assert.match(html,/<ins>&lt;Order>.ts<\/ins>/)
+  assert.match(html,/Order.ts · Toegevoegd · 1 van 2 blokken/)
+  assert.match(html,/&lt;Order>.ts · Toegevoegd · Open/)
+  assert.doesNotMatch(html,/<ins>README.md|<Order>/)
 })

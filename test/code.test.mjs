@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {git,baseLines,collect} from '../lib/git.mjs'
 import {start} from '../engine.mjs'
+import {createCodeView} from '../web/code.js'
 import {changeRows,codeRenderer,fileSections} from '../web/diff.js'
 
 async function repo(t){
@@ -114,4 +115,45 @@ test('two-column rows align unequal replacements, escape source, and keep unifie
   assert.equal((split.match(/code-gap/g)||[]).length,2)
   assert.ok(!split.includes('<new>'))
   assert.match(unified,/one.*two.*&lt;new&gt;.*end.*added/)
+})
+
+test('whole additions and deletions use one column without changing saved comparison settings',t=>{
+  for(const name of ['localStorage','CSS']){
+    const descriptor=Object.getOwnPropertyDescriptor(globalThis,name)
+    Object.defineProperty(globalThis,name,{value:{},writable:true,configurable:true})
+    t.after(()=>{
+      if(descriptor)Object.defineProperty(globalThis,name,descriptor)
+      else delete globalThis[name]
+    })
+  }
+  globalThis.CSS={escape:s=>s}
+  const noop=()=>''
+  for(const codeExtent of ['changes','full']){
+    globalThis.localStorage={codeLayout:'split',codeExtent}
+    const slot={},el={isConnected:true,querySelector:q=>q==='.code-sheet'?slot:null,closest:()=>null}
+    const view=createCodeView({api:()=>assert.fail('unexpected Git request'),esc:s=>s,icon:noop,iconize:noop,btn:noop,tally:noop,
+      explanations:{button:noop,slot:noop},onFile:noop})
+    const files=['A','?','D'].map((status,i)=>({
+      status,path:i+'.txt',hunks:[{id:String(i),oldStart:1,newStart:1,lines:status==='D'?['-one','-two']:['+one','+two']}]
+    }))
+    const group={ids:['0','1','2'],paths:files.map(f=>f.path)}
+    view.show(el,{files,approved:[]},group)
+    for(const [i,f] of files.entries()){
+      view.action('file',i)
+      assert.doesNotMatch(el.innerHTML,/code-choice|code-columns|code:(changes|full|unified|split|filter)/)
+      assert.match(el.innerHTML,/code:screen/)
+      assert.doesNotMatch(slot.innerHTML,/code-gap|code-pair|class="hunk"/)
+      assert.equal(slot.innerHTML.match(/class="code-cell (added|removed)"/g).length,2)
+      assert.match(slot.innerHTML,f.status==='D'?/code-cell removed/:/code-cell added/)
+      assert.match(slot.innerHTML,/one.*two/s)
+    }
+    assert.deepEqual(globalThis.localStorage,{codeLayout:'split',codeExtent})
+    if(codeExtent==='changes'){
+      files[0].status='M'
+      view.action('file',0)
+      assert.match(el.innerHTML,/code:split" aria-pressed="true"/)
+      assert.match(el.innerHTML,/code:changes" aria-pressed="true"/)
+      assert.equal(slot.innerHTML.match(/class="code-columns"/g).length,1)
+    }
+  }
 })
