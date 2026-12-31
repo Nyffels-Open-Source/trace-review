@@ -2,7 +2,7 @@
 
 **Review AI-generated code one change at a time.** Use Trace on Windows, Linux and macOS to review local Git changes and pull requests from GitHub and Azure DevOps. Follow a change to its callers, inspect related tests and ask Codex or Claude Code about the exact lines you’re reviewing.
 
-[Desktop builds](#desktop-builds) · [First review](#your-first-review) · [Pull requests](#pull-requests) · [Contributing](#contributing) · [Nederlandse handleiding](README.nl.md)
+[Download Trace](https://github.com/Nyffels-Open-Source/trace-review/releases) · [First review](#your-first-review) · [Pull requests](#pull-requests) · [Contributing](#contributing) · [Nederlandse handleiding](README.nl.md)
 
 ## One line changes. Who notices?
 
@@ -18,7 +18,7 @@ Trace distinguishes compiler references in C# and TypeScript from weaker clues s
 
 ## Desktop builds
 
-[Build Trace](https://github.com/Nyffels-Open-Source/trace-review/actions/workflows/desktop.yml) runs on pushes to `main` and on manual dispatch. Open a successful run to download its artifacts, retained for 14 days. Extract the full archive before starting the app.
+[Download a development build](https://github.com/Nyffels-Open-Source/trace-review/releases) for your platform and extract the full archive. Each push to `main` publishes a separate prerelease after all three builds and tests pass. [Manual builds](https://github.com/Nyffels-Open-Source/trace-review/actions/workflows/desktop.yml) only produce temporary artifacts. Stable releases are published manually.
 
 On Ubuntu 24.04, if Trace stops with a sandbox error, ask your administrator to allow user namespaces for the installed Trace executable using an [AppArmor profile](https://documentation.ubuntu.com/release-notes/24.04/).
 

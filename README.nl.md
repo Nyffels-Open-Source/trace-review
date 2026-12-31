@@ -8,7 +8,7 @@ Met Trace bekijk je lokale Git-wijzigingen en pull requests op Windows, Linux en
 
 Heb je alleen de broncode, volg dan eerst de [bouwinstructies](#ontwikkeling). Dubbelklik op **dist\Trace.exe** om Trace te starten. Je kunt ook een Git-projectmap op Trace.exe slepen of vanuit de app **Ctrl+O** gebruiken. Houd de mappen `ui`, `runtime` en `licenses` bij het programma.
 
-[Build Trace](https://github.com/Nyffels-Open-Source/trace-review/actions/workflows/desktop.yml) bouwt na elke push naar `main` en kan ook handmatig worden gestart. De downloads blijven 14 dagen beschikbaar. Pak het volledige archief uit. Start op Windows x64 `Trace.exe`, op Linux x64 `./Trace-linux-x64/Trace` en op macOS met Apple Silicon `Trace.app`. De macOS-versie heeft een ad-hocondertekening en is niet door Apple genotariseerd.
+[Download een ontwikkelversie](https://github.com/Nyffels-Open-Source/trace-review/releases) en pak het volledige archief uit. Na elke push naar `main` verschijnt een aparte prerelease zodra alle drie de builds en tests slagen. [Handmatige builds](https://github.com/Nyffels-Open-Source/trace-review/actions/workflows/desktop.yml) leveren alleen tijdelijke downloads op. Stabiele versies publiceren we handmatig. Start op Windows x64 `Trace.exe`, op Linux x64 `./Trace-linux-x64/Trace` en op macOS met Apple Silicon `Trace.app`. De macOS-versie heeft een ad-hocondertekening en is niet door Apple genotariseerd.
 
 Stopt Trace op Ubuntu 24.04 met een sandboxfout? Vraag je beheerder om via een [AppArmor-profiel](https://documentation.ubuntu.com/release-notes/24.04/) user namespaces toe te staan voor het geïnstalleerde Trace-programma.
 
