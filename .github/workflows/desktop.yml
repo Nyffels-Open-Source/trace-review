@@ -47,7 +47,19 @@ jobs:
         if: runner.os == 'Linux'
         env:
           TRACE_DESKTOP_SMOKE: '1'
-        run: xvfb-run -a ./dist/packages/Trace-linux-x64/Trace
+        run: |
+          app="$GITHUB_WORKSPACE/dist/packages/Trace-linux-x64/Trace"
+          # Ubuntu 24.04 restricts user namespaces. Allow Chromium's sandbox for this executable only.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+            sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile trace-ci "$app" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          fi
+          xvfb-run -a "$app"
       - name: Check macOS desktop startup
         if: runner.os == 'macOS'
         env:

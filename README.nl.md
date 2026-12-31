@@ -10,6 +10,8 @@ Heb je alleen de broncode, volg dan eerst de [bouwinstructies](#ontwikkeling). D
 
 [Build Trace](https://github.com/Nyffels-Open-Source/trace-review/actions/workflows/desktop.yml) bouwt na elke push naar `main` en kan ook handmatig worden gestart. De downloads blijven 14 dagen beschikbaar. Pak het volledige archief uit. Start op Windows x64 `Trace.exe`, op Linux x64 `./Trace-linux-x64/Trace` en op macOS met Apple Silicon `Trace.app`. De macOS-versie heeft een ad-hocondertekening en is niet door Apple genotariseerd.
 
+Stopt Trace op Ubuntu 24.04 met een sandboxfout? Vraag je beheerder om via een [AppArmor-profiel](https://documentation.ubuntu.com/release-notes/24.04/) user namespaces toe te staan voor het geïnstalleerde Trace-programma.
+
 Windows gebruikt WebView2. Linux en macOS gebruiken Electron met dezelfde interface. Het lokale reviewproces leest opdrachten via een privéverbinding met de app. Je hebt geen browsertabblad, lokale webserver of terminal nodig. Bij het sluiten stopt het reviewproces. Als er een AI-opdracht loopt, vraagt Trace eerst of je die wilt stoppen.
 
 In [Ontwerp en validatie](ONTWERP.md) lees je waarom de interface zo is opgebouwd, welke onderzoeken zijn gebruikt en wat er is getest.

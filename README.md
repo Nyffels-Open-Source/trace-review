@@ -20,6 +20,8 @@ Trace distinguishes compiler references in C# and TypeScript from weaker clues s
 
 [Build Trace](https://github.com/Nyffels-Open-Source/trace-review/actions/workflows/desktop.yml) runs on pushes to `main` and on manual dispatch. Open a successful run to download its artifacts, retained for 14 days. Extract the full archive before starting the app.
 
+On Ubuntu 24.04, if Trace stops with a sandbox error, ask your administrator to allow user namespaces for the installed Trace executable using an [AppArmor profile](https://documentation.ubuntu.com/release-notes/24.04/).
+
 | Target | Archive | Start |
 | --- | --- | --- |
 | Windows x64 | `Trace-windows-x64.zip` | `Trace.exe` |
