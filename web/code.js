@@ -74,7 +74,7 @@ function markChanges(sheet){
   return ()=>{resize.disconnect();rail.remove()}
 }
 
-export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanations,onFile}){
+export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanations,onFile,onApproval=()=>{}}){
   let full=localStorage.codeExtent!=='changes'
   let split=localStorage.codeLayout==='split'
   let onlyOpen=false,active='',cache,expanded=false,current,prefer=''
@@ -121,13 +121,15 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
   const columns=doc=>split?`<div class="code-columns"><b>${tr('Voor · ')}${doc.pull?doc.pull.anchor.slice(0,8):esc(doc.base===':index'?'Index':doc.base)}</b><b>${doc.pull?'PR #'+doc.pull.number+' · '+doc.pull.head.slice(0,8):tr('Na · Werkmap')}</b></div>`:''
   function block(h,doc,g,render,whole=full){
     const mine=g.ids.includes(h.id),done=doc.approved.includes(h.id)
-    const actions=mine?btn('desk:note:'+h.id,icon('message-square-plus'),'icon smallbtn',tr('Opmerking op regel of blok'))+btn('scope:'+h.id,icon('message-square-text')+tr('Bespreek blok'),'smallbtn')+
-      (g.ids.length>1?btn('hunk:'+h.id,icon(done?'undo-2':'check')+(done?tr('Blok heropenen'):tr('Blok goedkeuren')),'smallbtn'):''):''
+    const actions=(mine?btn('desk:note:'+h.id,icon('message-square-plus'),'icon smallbtn',tr('Opmerking op regel of blok'))+btn('scope:'+h.id,icon('message-square-text')+tr('Bespreek blok'),'smallbtn'):'')+
+      btn('hunk:'+h.id,icon(done?'undo-2':'check')+(done?tr('Blok heropenen'):tr('Blok goedkeuren')),'smallbtn')
     const owner=mine?'':esc(groupTitle(doc.groups.find(other=>other.ids.includes(h.id))))
-    const tag=mine?(done?icon('circle-check')+tr('Goedgekeurd'):''):tr('Ander onderdeel · ')+owner
+    const blocks=doc.files.find(f=>f.hunks.includes(h)).hunks
+    const position=tr('Blok ')+(blocks.indexOf(h)+1)+tr(' van ')+blocks.length
+    const tag=position+(done?' · '+icon('circle-check')+tr('Goedgekeurd'):'')+(mine?'':' · '+tr('Ander onderdeel · ')+owner)
     const heading=whole&&h.lines.length?'':`<div class="hunk">${esc(diffHeading(h))}</div>`
     return `<section class="code-block ${mine?'mine':'other'}" data-block="${h.id}">
-      ${heading}<div class="patch-tools"><span>${tag||tr('Blok ')+(g.ids.indexOf(h.id)+1)+tr(' van ')+g.ids.length}</span>${explanations.button(h.id)}${actions}</div>${explanations.slot(h.id)}<div class="annotated-lines" data-layout="${render.split?'split':'unified'}">${render.changes(h,explanations.inline(h.id))}</div></section>`
+      ${heading}<div class="patch-tools"><span>${tag}</span>${explanations.button(h.id)}${actions}</div>${explanations.slot(h.id)}<div class="annotated-lines" data-layout="${render.split?'split':'unified'}">${render.changes(h,explanations.inline(h.id))}</div></section>`
   }
 
   function scrollToBlock(container,id){
@@ -195,6 +197,14 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     const file=files.find(f=>f.hunks.some(h=>h.id===active))
     if(file)onFile(file.path)
     current={el,doc,g,files,list,index}
+    onApproval(null)
+    function ready(){
+      if(!file||file.layout||file.omitted||file.hunks.length<2)return
+      const pending=file.hunks.filter(h=>!doc.approved.includes(h.id))
+      if(!pending.length)return
+      const complete=whole||files.length===1&&pending.every(h=>list.includes(h))
+      onApproval({path:file.path,ids:pending.map(h=>h.id),complete})
+    }
     const single=file&&oneSided(file)
     const whole=full||single
     const render=codeRenderer(esc,split&&!single)
@@ -216,6 +226,7 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
       slot.innerHTML=fileBlocks(file).map(entry=>entry.hidden?
         `<div class="scope-gap">${tr('Diffblok buiten deze selectie')}</div>`:
         block(entry,doc,g,render,true)).join('')
+      ready()
       iconize()
       scrollToBlock(el,active)
       return
@@ -226,6 +237,7 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
         const singlePatch=oneSided(f)
         return `<article class="patch${singlePatch?' one-sided':''}"><div class="filename">${icon('file-code-2')}<b>${fileLabel(f,esc)}</b>${tally(h.add,h.del)}</div>${singlePatch?'':columns(doc)}${block(h,doc,g,singlePatch?codeRenderer(esc,false):render,singlePatch)}</article>`
       }).join('')||`<div class="emptybox">${tr('Alle blokken zijn al goedgekeurd.')}</div>`
+      ready()
       iconize()
       if(jump)scrollToBlock(el,active)
       return
@@ -236,6 +248,7 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
       if(!slot.isConnected)return
       cache={key,base}
       mountFile(slot,base,file,doc,g,render)
+      ready()
       iconize()
       removeMarks=markChanges(slot)
       if(current?.el===el&&current.scroll!==undefined)restoreScroll(current.scroll)

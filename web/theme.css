@@ -187,6 +187,9 @@ details[open] summary svg:last-child{transform:rotate(180deg)}
 footer{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:13px var(--pad)}
 footer .ghost{margin-left:-10px}
 footer .primary{padding:11px 17px}
+#review>footer{flex-wrap:wrap;row-gap:6px}
+#file-approval:empty{display:none}
+#file-approval button{color:var(--accent);padding:10px 13px}
 #review button[data-approval]{opacity:1;cursor:progress}
 #review button[data-approval=pending]::before{content:'';width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
 #review button[data-approval=done]{background:var(--mint);color:var(--green);cursor:default}
@@ -216,6 +219,8 @@ footer .primary{padding:11px 17px}
 .warning,.note{background:var(--sand);color:var(--gold);border-left:3px solid var(--gold);padding:10px 12px;font-size:13px;margin-top:14px;align-items:start;overflow-wrap:anywhere}
 
 dialog{background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:23px;width:min(490px,94vw);max-height:88dvh;box-shadow:0 20px 70px #100f2533}
+dialog:has([data-act="reviewOnly"]) blockquote{overflow-wrap:anywhere}
+dialog:has([data-act="reviewOnly"]) .choices button{width:100%;justify-content:center}
 dialog::backdrop{background:#091f1c70;backdrop-filter:blur(1px)}
 .dialogtitle,.choices,.shortcuts{display:flex;align-items:center;gap:8px;margin-bottom:17px;flex-wrap:wrap}
 .dialogtitle{justify-content:space-between}

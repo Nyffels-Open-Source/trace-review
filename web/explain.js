@@ -58,7 +58,7 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
     if(note.error)return `<div class="explain-failure" role="alert"><span>${esc(note.error)}</span>${note.login?btn('claudeLogin',icon('log-in')+tr('Opnieuw inloggen'),'smallbtn'):btn('explain:'+token,tr('Opnieuw proberen'),'smallbtn')}${btn('sessions',tr('Sessie kiezen'),'smallbtn')}${hide}</div>`
     const x=note.answer
     const approve=target.done?'<span class="success">'+icon('circle-check')+`${tr('Goedgekeurd')}</span>`:
-      btn('acceptExplanation:'+token,icon('check')+tr('Goedkeuren'),'smallbtn accept-explanation',target.hunk?tr('Goedkeuren · alleen dit blok'):tr('Goedkeuren · dit onderdeel'))
+      btn('acceptExplanation:'+token,icon('check')+(target.hunk?tr('Blok goedkeuren'):tr('Onderdeel goedkeuren')),'smallbtn accept-explanation',target.hunk?tr('Goedkeuren · alleen dit blok'):tr('Goedkeuren · dit onderdeel'))
     return `<section class="explanation" aria-label="${tr('Uitleg van')} ${agent}">
       <div class="row why-header">${icon('book-open-text')}${agent} · ${target.hunk?tr('Dit blok'):tr('Hele onderdeel')}<span class="spacer"></span>${hide}</div>
       <h4>${tr('Wat verandert er?')}</h4>

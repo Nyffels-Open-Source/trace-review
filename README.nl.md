@@ -61,6 +61,8 @@ Gebruik het menu voor starten, stoppen, herstarten, lokale URL’s en logs. Bij 
 
 ## Van goedkeuring naar commit
 
+- Kies in **Code** naast een wijziging **Blok goedkeuren** of onderaan **Bestand goedkeuren**. Het getal tussen haakjes telt de open blokken in dit bestand, ook die van andere onderdelen. Zie je maar een deel van de wijzigingen? Kies eerst **Heel bestand**. Als je reviewselectie blokken uit dit bestand uitsluit, is de bestandsactie niet beschikbaar.
+- **Overslaan** laat het onderdeel open. Na het laatste onderdeel kom je terug in het overzicht. Bij een hernoeming of wijziging van uitvoerbaarheidsrechten kun je de staging bevestigen of **Goedkeuren zonder stagen** kiezen. Bij mogelijke geheime waarden kan Trace alleen lokaal goedkeuren.
 - Bij **HEAD** zet goedkeuren alleen de gekozen lokale blokken klaar. Heropenen haalt de door Trace gestagede blokken uit de index en laat de werkmap intact. Wijzigingen die al extern gestaged waren, blijven staan. Bij **Index** verdwijnen gestagede blokken uit de vergelijking. Bij een vergelijking met een andere branch kan Trace alleen overeenkomende lokale blokken stagen.
 - Klik onder **Groepeer met AI** op **Committen**. Open een bestand om de staged diff te zien. Extern gestagede bestanden en bestanden die opnieuw moeten worden beoordeeld staan standaard uit. Vink ze alleen aan na controle. Uitgesloten bestanden blijven gestaged.
 - Als een agent beschikbaar is, vraagt Trace bij het openen een bericht op basis van de aangevinkte staged diff en recente committitels. Controleer of bewerk het voorstel. Na een selectiewijziging kun je het opnieuw genereren. Je kunt ook zelf een bericht schrijven.
@@ -80,13 +82,13 @@ Gebruik het menu voor starten, stoppen, herstarten, lokale URL’s en logs. Bij 
 
 Als de code net voor een goedkeuring of AI-opdracht wijzigt, opent Trace de nieuwe diff. Controleer die voor je de actie opnieuw uitvoert. Trace herhaalt geen goedkeuring of opdracht. Verdwijnt het blok waarover je een vraag typte, dan kun je met **Concept uit vorige diff ophalen** de tekst in de huidige selectie terugzetten. Dat gebeurt in de modus **Vragen**.
 
-Druk op **?** voor de sneltoetsen. Met **Ctrl+F** zoek je in de wijzigingen. **J / K** en **Later** respecteren je filters. **1 / 2 / 3** wisselen tussen Impact, Code en Tests. Gebruik **Ctrl+Enter** om een onderdeel goed te keuren, **R** om te vernieuwen en **Shift+Enter** voor een nieuwe regel in de chat.
+Druk op **?** voor de sneltoetsen. Met **Ctrl+F** zoek je in de wijzigingen. **J / K** en **Overslaan** respecteren je filters. **1 / 2 / 3** wisselen tussen Impact, Code en Tests. Gebruik **Ctrl+Enter** om een onderdeel goed te keuren, **R** om te vernieuwen en **Shift+Enter** voor een nieuwe regel in de chat.
 
 ## Reviewoverzicht
 
 Bekijk het [overzicht](docs/reviewoverzicht.png) en de [doorwerking van een gewijzigde grenswaarde](docs/doorwerking.png) in de Windows-app. Beide schermafbeeldingen gebruiken een tijdelijk testproject. De mislukte controle in het overzicht is een bewust aangebrachte regressie in dat project.
 
-Kies bovenaan **Overzicht**. **Start review** begint bij de eerste open wijziging in de aanbevolen volgorde. Via **Later** en **Goedkeuren en verder** ga je van datamodel en logica naar API, schermen en tests. De volgorde gebruikt bestandspaden en signalen uit de diff. De mappenboom blijft intact. Klik op **Reviewvolgorde actief** om weer de gewone lijst te volgen.
+Kies bovenaan **Overzicht**. **Start review** begint bij de eerste open wijziging in de aanbevolen volgorde. Via **Overslaan** en **Blok goedkeuren en verder** ga je van datamodel en logica naar API, schermen en tests. De volgorde gebruikt bestandspaden en signalen uit de diff. De mappenboom blijft intact. Klik op **Reviewvolgorde actief** om weer de gewone lijst te volgen.
 
 - **Impact** volgt ook indirecte verbanden in lokale bestanden. Klap een resultaat open voor het pad, de vindplaats en de aanwijzing. TypeScript en Roslyn kunnen een directe verwijzing bevestigen. Imports tonen een statisch verband. Gelijke namen, routes, Angular-templates en SQL-tabellen geven mogelijke verbanden. De ketens zijn begrensd en tonen geen gemeten uitvoeringsgedrag.
 - Nieuwe goedkeuringen onthouden de inhoudshashes van gevonden afhankelijkheden en aanroepers, tot 160 bestanden per pad. Bij een verandering of een nieuwe aanroeper kan hetzelfde blok weer openstaan. Trace vermeldt de reden. Het controleert ook een selectie van gelijknamige declaraties in hetzelfde bestand. Oudere goedkeuringen zonder die informatie blijven herkenbaar. Heropen ze en keur ze na controle opnieuw goed om de afhankelijkheden te volgen.

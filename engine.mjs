@@ -350,13 +350,22 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls,projects){
       if(latest.revision!==doc.revision)throw staleReview('De code is intussen gewijzigd. Vernieuw eerst je review.')
       if(route==='approve'){
         ensure(group,'Kies een onderdeel.')
-        const ids=b.hunk?[b.hunk]:group.ids
-        ensure(ids.every(id=>group.ids.includes(id)),'Blok buiten de selectie.')
+        const file=b.approvalFile===undefined?null:review.files.find(f=>f.path===b.approvalFile)
+        if(b.approvalFile!==undefined){
+          ensure(file&&!file.omitted&&!file.layout&&group.paths.includes(file.path)&&!b.undo&&!b.hunk,'Blok buiten de selectie.')
+        }
+        const targets=file?chunks.filter(h=>h.path===file.path):chosen
+        const ids=file?targets.filter(h=>!review.approved.includes(h.id)).map(h=>h.id):b.hunk?[b.hunk]:group.ids
+        if(file){
+          const visible=new Set(b.visibleIds)
+          ensure(ids.length&&Array.isArray(b.visibleIds)&&ids.length===visible.size&&ids.every(id=>visible.has(id)),'Alleen zichtbare blokken kunnen worden goedgekeurd.')
+        }else ensure(ids.every(id=>group.ids.includes(id)),'Blok buiten de selectie.')
         if(b.reviewMode)ensure(Array.isArray(b.visibleIds)&&ids.every(id=>b.visibleIds.includes(id)),'Alleen zichtbare blokken kunnen worden goedgekeurd.')
         const receipts=new Map()
         if(!b.undo){
-          ensure(!group.notes.some(n=>n.moved||ids.includes(n.hunk)),'Los de open opmerkingen bij deze selectie eerst op.')
-          for(const h of chosen)if(ids.includes(h.id)&&!receipts.has(h.path))receipts.set(h.path,await dependencyReceipt(doc,h.path))
+          const notes=file?review.notes.filter(n=>!n.closed&&n.path===file.path):group.notes
+          ensure(!notes.some(n=>n.moved||ids.includes(n.hunk)),'Los de open opmerkingen bij deze selectie eerst op.')
+          for(const h of targets)if(ids.includes(h.id)&&!receipts.has(h.path))receipts.set(h.path,await dependencyReceipt(doc,h.path))
           await fresh(doc)
         }
         if(b.reviewToken&&await selection.changed(doc,b))await selection.select(doc,b,true)
@@ -364,16 +373,16 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls,projects){
         if(stage){
           const local=doc.base===':index'||doc.base==='HEAD'||doc.anchor===doc.head?doc:await collect(root,'HEAD')
           const selected=ids.filter(id=>b.undo||!review.approved.includes(id))
-          if(selected.length)await stageDecision(local,storage,state,selected,b.undo)
+          if(selected.length)await stageDecision(local,storage,state,selected,b.undo,b.stageConfirmation)
         }
         approve(doc,state,ids,b.undo)
-        const byId=new Map(chosen.map(h=>[h.id,h]))
+        const byId=new Map(targets.map(h=>[h.id,h]))
         for(const id of ids){
           if(!b.undo)state.approved[id].receipt={...receipts.get(state.approved[id].path),local:byId.get(id).local.map(r=>[r.name,r.stamp])}
           delete doc.rechecks[id]
         }
         storage.put(doc,state)
-        if(!b.undo)capture(storage,doc,'approved','Goedgekeurd · '+group.title,{ids})
+        if(!b.undo)capture(storage,doc,'approved','Goedgekeurd · '+(file?.path||group.title),{ids})
         if(stage&&(base===':index'||doc.files.some(f=>['?','A'].includes(f.status)&&f.hunks.some(h=>ids.includes(h.id)))))return expose(await load(root,base))
         return expose(doc)
       }
@@ -568,6 +577,7 @@ export async function dispatch(service,line,emit){
     return {requestId,value}
   }catch(error){
     const response={requestId,error:error.message?.slice(0,1000)||'Onbekende fout'}
+    if(error.code==='STAGE_REVIEW'){response.code=error.code;response.review=error.review}
     if(['STALE_REVIEW','SESSION_UNAVAILABLE','CLAUDE_AUTH_REQUIRED'].includes(error.code))response.code=error.code
     return response
   }

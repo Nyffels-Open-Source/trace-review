@@ -154,7 +154,7 @@ test('rendering separates scope, provider, session and revision, with no executa
     assert.match(rows,/data-line="new:10"/)
     assert.doesNotMatch(rows,/<script>/)
   }
-  for(const s of ['Wat verandert er?','Wat is de impact?','Waar moet je op letten?','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen','acceptExplanation:one Goedkeuren'])assert.ok(html.includes(s),s)
+  for(const s of ['Wat verandert er?','Wat is de impact?','Waar moet je op letten?','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen','acceptExplanation:one Blok goedkeuren'])assert.ok(html.includes(s),s)
   assert.equal(notes.body('all'),'')
   assert.equal(notes.body('two'),'')
   doc.approved=['one']

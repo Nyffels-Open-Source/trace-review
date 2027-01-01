@@ -1,6 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {withApprovalFeedback} from '../web/approval.js'
+import {withApprovalFeedback,reviewOptions,remainingReviewItems} from '../web/approval.js'
+
+test('skipping the last visible pending item ends the pass without approving it',()=>{
+  const groups=[{id:'one'},{id:'two'},{id:'done',done:true},{id:'hidden'},{id:'blocked',blocked:true}]
+  const skipped=new Set(['two'])
+  const remaining=()=>remainingReviewItems(groups,[0,1,2,4],skipped)
+  assert.deepEqual(remaining(),[0])
+  skipped.add('one')
+  assert.deepEqual(remaining(),[])
+  skipped.clear()
+  assert.deepEqual(remaining(),[0,1])
+})
+
+test('only confirmable changes offer staging and review prompts escape filenames',()=>{
+  const render=review=>reviewOptions(review,s=>s.replaceAll('<','&lt;'),(action,label)=>action+' '+label)
+  const sensitive=render({files:[{path:'<demo>.js',reason:'secret'}],token:null})
+  assert.match(sensitive,/&lt;demo>/)
+  assert.doesNotMatch(sensitive,/stageReviewed|<demo>/)
+  assert.match(sensitive,/reviewOnly Goedkeuren zonder stagen/)
+  assert.match(sensitive,/next Overslaan/)
+  const rename=render({files:[{path:'new.js',from:'old.js',reason:'rename'}],token:'confirmed'})
+  assert.match(rename,/old.js → new.js/)
+  assert.match(rename,/stageReviewed Toch goedkeuren en stagen/)
+})
 
 function control(act,disabled=false){
   const attributes=new Map([['title','Hint']])
@@ -29,6 +52,18 @@ test('approval gives immediate feedback, locks duplicate actions and confirms be
   assert.equal(await operation,'updated')
   assert.ok(buttons.every(b=>!b.disabled))
   assert.equal(approve.dataset.approval,undefined)
+})
+
+test('file approval locks the whole footer and only marks the file button as pending',async()=>{
+  const file=control('approveFile'),block=control('approve'),other=control('hunk:abc')
+  const controls=[file,block,other]
+  await withApprovalFeedback({querySelectorAll:()=>controls},undefined,false,async()=>{
+    assert.ok(controls.every(button=>button.disabled))
+    assert.equal(file.dataset.approval,'pending')
+    assert.equal(block.dataset.approval,undefined)
+    assert.equal(other.dataset.approval,undefined)
+  },true)
+  assert.ok(controls.every(button=>!button.disabled))
 })
 
 test('a failed request restores captions, enabled states and accessible labels',async()=>{

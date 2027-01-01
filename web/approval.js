@@ -1,16 +1,39 @@
 import {tr} from './i18n.js'
 
+export function remainingReviewItems(groups,visible,skipped){
+  return visible.filter(i=>!groups[i].done&&!groups[i].blocked&&!skipped.has(groups[i].id))
+}
+
+export function reviewOptions(review,esc,btn){
+  const reasons={
+    rename:tr('Dit bestand is hernoemd.'),
+    mode:tr('De uitvoerbaarheidsrechten zijn gewijzigd.'),
+    partial:tr('Keur het hele bestand goed om een hernoeming of gewijzigde rechten te stagen.'),
+    secret:tr('Mogelijke geheime waarde in dit bestand. Controleer en stage het zelf buiten Trace.'),
+    protected:tr('Dit bestand is afgeschermd.'),
+    index:tr('De index bevat een andere versie. Controleer de staging buiten Trace.')
+  }
+  const details=review.files.map(item=>{
+    const path=item.from?item.from+' → '+item.path:item.path
+    const modes=item.oldMode&&item.mode&&item.oldMode!==item.mode?' · '+item.oldMode+' → '+item.mode:''
+    return '<blockquote><b>'+esc(path+modes)+'</b><br>'+esc(reasons[item.reason])+'</blockquote>'
+  }).join('')
+  return details+'<p>'+tr('Je keuze geldt voor de hele selectie. Zonder stagen blijft de Git-index ongewijzigd.')+'</p><div class="choices">'+
+    (review.token?btn('stageReviewed',tr('Toch goedkeuren en stagen'),'primary'):'')+
+    btn('reviewOnly',tr('Goedkeuren zonder stagen'),'outline')+btn('next',tr('Overslaan'),'ghost')+'</div>'
+}
+
 // Keep the original controls intact so a rejected request can be retried
 // without rebuilding the diff or losing its scroll position.
-export async function withApprovalFeedback(review,hunk,undo,submit){
-  const controls=review.querySelectorAll('[data-act="approve"],[data-act="next"],[data-act^="hunk:"],[data-act^="acceptExplanation:"]')
+export async function withApprovalFeedback(review,hunk,undo,submit,file=false){
+  const controls=review.querySelectorAll('[data-act="approve"],[data-act="approveFile"],[data-act="next"],[data-act^="hunk:"],[data-act^="acceptExplanation:"]')
   const saved=[]
   const labels=[]
   const pending=undo?tr('Heropenen…'):tr('Goedkeuren…')
   try{
     for(const button of controls){
       const action=button.dataset.act
-      const selected=action==='approve'||action==='acceptExplanation:'+(hunk||'all')||action==='hunk:'+hunk
+      const selected=file?action==='approveFile':action==='approve'||action==='acceptExplanation:'+(hunk||'all')||action==='hunk:'+hunk
       const disabled=button.disabled
       saved.push(()=>{button.disabled=disabled})
       button.disabled=true
@@ -27,7 +50,7 @@ export async function withApprovalFeedback(review,hunk,undo,submit){
           else button.setAttribute(key,value)
         }
       })
-      if(action==='approve')button.style.minWidth=button.offsetWidth+'px'
+      if(action==='approve'||action==='approveFile')button.style.minWidth=button.offsetWidth+'px'
       const update=(phase,text)=>{
         button.dataset.approval=phase
         button.setAttribute('aria-busy',String(phase==='pending'))

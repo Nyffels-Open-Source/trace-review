@@ -1,5 +1,5 @@
 import {lineQuestions} from './line-questions.js'
-import {withApprovalFeedback} from './approval.js'
+import {withApprovalFeedback,reviewOptions,remainingReviewItems} from './approval.js'
 import {splitFor,splitAnswer} from './explain.js'
 import {commitPanel} from './commit.js'
 import {projectPanel} from './launch.js'
@@ -59,6 +59,7 @@ const draftKey=()=>draftId(doc,provider,selected(),scope)
 const fileChunks=g=>doc.files.flatMap(f=>f.hunks.filter(h=>g.ids.includes(h.id)).map(h=>({...h,path:f.path,oldPath:f.oldPath,status:f.status})))
 const storage=localStorage
 let config,doc,at=0,tab='code',node=0,provider=storage.provider||'codex',edit=false,history=false,job='',toast,filter='',onlyOpen=false,impactPending=''
+const skippedItems=new Set()
 let mode=storage.theme||'light',scope=null,guided=false
 const refs=new Map(),drafts=new Map()
 const setTheme=()=>document.documentElement.dataset.theme=mode
@@ -128,7 +129,7 @@ function receive(response){
   if(!callback)return
   pending.delete(response.requestId)
   if(response.code==='CLAUDE_AUTH_REQUIRED')needsClaudeLogin=true
-  if(response.error)callback.reject(Object.assign(Error(translatedError(response.error)),{code:response.code}))
+  if(response.error)callback.reject(Object.assign(Error(translatedError(response.error)),{code:response.code,review:response.review}))
   else callback.resolve(response.value)
 }
 function api(endpoint,data={}){
@@ -178,6 +179,7 @@ function show(data,prefer,keep=false,refresh=false){
   const list=visible()
   const match=refresh&&sameProject?selectionAfterRefresh(doc.groups,list,prev,path,scope?.id||codeView.active):list.find(i=>doc.groups[i].id===prefer)
   at=match??list.find(i=>!doc.groups[i].done&&!doc.groups[i].blocked)??list[0]??-1
+  if(!sameProject)skippedItems.clear()
   if(!sameProject)activeFolder=undefined
   if(activeFolder!==undefined){
     at=-1
@@ -418,7 +420,15 @@ function preview(g,symbol){
 lineQuestions({api,esc,message,icon,iconize,startAnalysis,finishAnalysis,contextKey,
   target:id=>explanationTarget(doc,selected(),id),agent:()=>name(provider)})
 const explanations=createExplanations({btn,icon,esc,message,name,getContext:()=>({doc,provider,current:selected()})})
-const codeView=createCodeView({api,esc,icon,iconize,btn,tally,report,explanations,onFile:setCurrentFile})
+const codeView=createCodeView({api,esc,icon,iconize,btn,tally,report,explanations,onFile:setCurrentFile,onApproval:showFileApproval})
+function showFileApproval(file){
+  const slot=$('#file-approval')
+  if(!slot)return
+  slot.file=file
+  slot.innerHTML=!file?'':file.complete?
+    btn('approveFile',icon('file-check')+tr('Bestand goedkeuren ({n})',{n:fmt(file.ids.length)}),'outline',tr('Alle open blokken in {path} goedkeuren',{path:file.path})):
+    btn('code:full',icon('file-code-2')+tr('Heel bestand'),'outline',file.path)
+}
 function testsView(g,data){
   if(!data)return '<div class="loading">'+icon('loader-circle')+`${tr('Testbestanden zoeken…')}</div>`
   const tests=data.hits.filter(h=>h.test)
@@ -541,13 +551,13 @@ function review(){
     iconize()
     return
   }
-  const done=all.every(t=>t.done||t.blocked),hasNext=visible().some(i=>i!==at&&!all[i].done&&!all[i].blocked)
+  const done=all.every(t=>t.done||t.blocked),hasNext=remainingItems().some(i=>i!==at)
   const tabs=[['impact','workflow','Impact'],['code','code-xml','Code'],['tests','flask-conical',tr('Tests')],...visualTabs(g)]
   const split= !g.blocked&&splitFor(doc,{group:g})
   const tag=g.done?'<span class="badge green">'+icon('check')+`${tr('Goedgekeurd')}</span>`:split&&g.flag==='Verwijdering'?'<span class="badge green">'+tr('Interfaces opgesplitst')+'</span>':g.flag?'<span class="badge warn">'+icon('triangle-alert')+esc(tr(g.flag))+'</span>':''
   const detail=g.partial?tr('Deel van dit onderdeel · ')+blocks(g.ids.length):g.ai?message(g.summary):g.paths.length>1?files(g.paths.length):tab==='tests'?esc(g.paths[0]):''
   const pending=g.ids.length-g.checked
-  const action=pending>1?tr('{n} blokken goedkeuren',{n:fmt(pending)}):tr('Goedkeuren')
+  const action=pending>1?tr('{n} blokken goedkeuren',{n:fmt(pending)}):tr('Blok goedkeuren')
   const help=action+(hasNext?tr(' en verder'):'')+approvalHelp()
   const label=done?(all.some(g=>g.blocked)?tr('Leesbare onderdelen afgerond'):tr('Alles goedgekeurd')):''
   $('#review').innerHTML=`<div class="scroll">${mobile}
@@ -565,8 +575,10 @@ function review(){
       ${returnMessage?.key===conversationKey()?btn('backMessage',icon('messages-square')+tr('Terug naar bericht'),'smallbtn'):''}
     </nav>
     <div class="panel"></div></div>
-    <footer>${done?'<span class="success">'+icon('circle-check')+label+'</span>':btn('next',icon('skip-forward')+(g.done||g.blocked?tr('Volgende'):tr('Later')),'ghost',g.done||g.blocked?tr('Volgende open wijziging'):tr('Later · Volgende open wijziging'),!hasNext)}
+    <footer>${done?'<span class="success">'+icon('circle-check')+label+'</span>':''}
       <span class="spacer"></span>
+      ${done?'':btn('next',icon('skip-forward')+(g.done||g.blocked?tr('Volgende'):tr('Overslaan')),'outline',g.done||g.blocked?tr('Volgende open wijziging'):tr('Open laten en verdergaan'))}
+      ${tab==='code'?'<span id="file-approval"></span>':''}
       ${g.blocked?`<span class="muted">${tr('Extern controleren')}</span>`:g.done?btn('approve',icon('undo-2')+tr('Heropenen'),'outline'):btn('approve',icon('check')+action+(hasNext?tr(' en verder'):''),'primary',help)}
     </footer>`
   panel()
@@ -752,9 +764,7 @@ function syncSelection(){
 }
 function updateNextButton(){
   if(job===tr('Controleren'))return
-  const next=$('[data-act="next"]')
-  const hasNext=visible().some(i=>i!==at&&!doc.groups[i].done&&!doc.groups[i].blocked)
-  if(next)next.disabled=!hasNext
+  const hasNext=remainingItems().some(i=>i!==at)
   const approve=$('footer .primary')
   const text=approve?.lastChild
   if(text?.nodeType===Node.TEXT_NODE){
@@ -765,8 +775,21 @@ function updateNextButton(){
     approve.setAttribute('aria-label',approve.title)
   }
 }
+function remainingItems(){
+  return remainingReviewItems(doc.groups,visible(),skippedItems)
+}
+function skipItem(){
+  if(modal.open)modal.close()
+  if(!selected())return
+  skippedItems.add(selected().id)
+  if(remainingItems().length)return next()
+  skippedItems.clear()
+  guided=false
+  paint()
+  return desk.action('home')
+}
 function next(i=at){
-  const list=visible().filter(n=>!doc.groups[n].done&&!doc.groups[n].blocked)
+  const list=remainingItems()
   const order=doc.order,split=order.indexOf(i)+1
   const target=guided?(order.slice(split).concat(order.slice(0,split)).find(n=>list.includes(n))??-1):moveIndex(list,i)
   if(target!==-1&&target!==at)return choose(target)
@@ -783,17 +806,28 @@ async function requestApproval(){
   if(g.done||pending<=1)return approve()
   dialog(tr('Onderdeel goedkeuren'),`<p>${doc.pull?tr('Je keurt alle open blokken van dit onderdeel binnen de huidige selectie goed. Trace bewaart je keuze lokaal.'):tr('Goedgekeurde lokale blokken worden meteen gestaged.')}</p><blockquote>`+esc(groupTitle(g))+'</blockquote>'+btn('confirmGroup',tr('{n} blokken goedkeuren',{n:fmt(pending)}),'primary')+btn('close',tr('Annuleren'),'ghost'))
 }
-async function approve(hunk){
+let pendingReview
+async function approve(hunk,file,stage=!doc.pull,stageConfirmation){
   if(busy())return
   const g=selected()
   if(!g||g.blocked)return
-  const undo=hunk?doc.approved.includes(hunk):g.done
+  const owner=hunk?doc.groups.find(item=>item.ids.includes(hunk)):g
+  if(!owner||owner.blocked)return
+  const undo=file?false:hunk?doc.approved.includes(hunk):g.done
+  const target=file?{approvalFile:file.path,visibleIds:file.ids}:{id:owner.id,visibleIds:owner.ids,hunk}
   const offset=$('.scroll')?.scrollTop||0
   job=tr('Controleren')
   const before=doc
   try{
-    doc=await withApprovalFeedback($('#review'),hunk,undo,()=>api('approve',{hunk,undo,stage:!doc.pull}))
+    doc=await withApprovalFeedback($('#review'),hunk,undo,()=>api('approve',{...target,undo,stage,stageConfirmation}),!!file)
+  }catch(error){
+    if(undo||error.code!=='STAGE_REVIEW'||!error.review)throw error
+    pendingReview={before,group:g.id,hunk,file,token:error.review.token}
+    dialog(tr('Controle voor het stagen'),reviewOptions(error.review,esc,btn))
+    return
   }finally{job=''}
+  skippedItems.delete(owner.id)
+  if(!undo&&!stage&&!doc.pull)notice(tr('Goedgekeurd zonder stagen'))
   if(doc.base===':index'||doc.groups.length!==before.groups.length){
     const updated=doc
     doc=before
@@ -801,9 +835,17 @@ async function approve(hunk){
     return
   }
   commits.refresh()
+  if(file&&!selected()?.done){
+    const remaining=doc.files.find(f=>f.hunks.some(h=>selected()?.ids.includes(h.id)&&!doc.approved.includes(h.id)))
+    if(remaining){
+      codeView.reset(remaining.path)
+      paint()
+      return
+    }
+  }
   if(!undo&&!hunk){
     next()
-    if(selected()?.id!==g.id)notice(tr('Goedgekeurd · ')+groupTitle(g))
+    if((stage||doc.pull)&&selected()?.id!==g.id)notice(tr('Goedgekeurd · ')+groupTitle(g))
   }else if(!visible().includes(at))next()
   else {
     if(treeMode&&onlyOpen&&preferredFile!==currentPath()){
@@ -859,6 +901,7 @@ const desk=createDesk({message,
   },
   begin:order=>{
     if(!order.length)return
+    skippedItems.clear()
     guided=true;filter='';onlyOpen=false;tab='code'
     choose(order[0])
   }
@@ -1360,7 +1403,7 @@ async function act(action,source){
     return
   }
   if(a==='launch')return launchPanel.action(k,action.split(':')[2])
-  if(job===tr('Controleren')&&['approve','hunk','confirmGroup','acceptExplanation','next'].includes(a))return
+  if(job===tr('Controleren')&&['approve','approveFile','hunk','confirmGroup','acceptExplanation','next'].includes(a))return
   if(a==='tasks')return taskList()
   if(a==='stopTask')return api('stop',{taskId:k})
   if(a==='stopPull')return api('stopPull')
@@ -1454,7 +1497,16 @@ async function act(action,source){
       const count=groupRefs(evidence(selected()).hits)[symbolIndex].items.length
       node=(Math.floor(node/3)+i+Math.ceil(count/3))%Math.ceil(count/3)*3;panel();break
     }
-    case 'next':next();break
+    case 'next':return skipItem()
+    case 'reviewOnly':case 'stageReviewed':{
+      const request=pendingReview
+      pendingReview=null
+      modal.close()
+      if(!request||request.before!==doc||request.group!==selected()?.id)return refresh.reject()
+      const stage=a==='stageReviewed'
+      if(stage&&!request.token)return
+      return approve(request.hunk,request.file,stage,stage?request.token:undefined)
+    }
     case 'requestScreenshots':return screenshots.request()
     case 'previewLogin':return screenshots.login(k)
     case 'zoom':return screenshots.zoom(k)
@@ -1464,6 +1516,11 @@ async function act(action,source){
       return useExplanation(a,k)
     case 'approve':return requestApproval()
     case 'confirmGroup':modal.close();return approve()
+    case 'approveFile':{
+      const file=$('#file-approval')?.file
+      if(file?.complete)return approve(undefined,file)
+      break
+    }
     case 'hunk':return approve(k)
     case 'scope':history=false;scope=fileChunks(selected()).find(h=>h.id===k);revealChat();chat();$('#compose textarea').focus();break
     case 'unscope':scope=null;chat();break

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {git} from '../lib/git.mjs'
 import {start} from '../engine.mjs'
+import {stageDecision} from '../lib/timeline.mjs'
 import {overview} from '../lib/branches.mjs'
 import {synchronize} from '../lib/sync.mjs'
 
@@ -40,6 +41,121 @@ async function setup(t){
   }
   return {dir,root,put,run,open,call,decide,base,prompts}
 }
+
+test('a renamed file requires confirmation and reopening preserves the pre-staged move',async t=>{
+  const {run,put,open,base,call}=await setup(t)
+  await run('mv','demo.txt','moved.txt')
+  const changed=base.replace('line 1\n','changed\n')
+  await put('moved.txt',changed)
+  const doc=await open()
+  const args={id:doc.groups[0].id,stage:true}
+  let stageConfirmation
+  await assert.rejects(call('approve',args),e=>{
+    assert.equal(e.code,'STAGE_REVIEW')
+    assert.equal(e.review.files[0].from,'demo.txt')
+    assert.equal(e.review.files[0].path,'moved.txt')
+    stageConfirmation=e.review.token
+    return !!stageConfirmation
+  })
+  assert.equal(await run('show',':moved.txt'),base)
+  await assert.rejects(call('approve',{...args,stageConfirmation:'wrong'}),{code:'STAGE_REVIEW'})
+  const result=await call('approve',{...args,stageConfirmation})
+  assert.equal(result.approved.length,1)
+  assert.equal(await run('show',':moved.txt'),changed)
+  await call('approve',{...args,undo:true})
+  assert.equal(await run('show',':moved.txt'),base)
+  assert.match(await run('diff','--cached','--name-status'),/R100/)
+})
+
+test('confirmed executable bit patch can be applied and reopened without changing content',async t=>{
+  const {root,run,base}=await setup(t)
+  const oldOid=(await run('rev-parse','HEAD:demo.txt')).trim()
+  const file={status:'M',path:'demo.txt',mode:'100755',oldMode:'100644',oldOid,hunks:[{id:'one',lines:[],oldStart:0}]}
+  const doc={root,base:'HEAD',revision:'mode-test',head:'head',files:[file]}
+  const storage={timeline:()=>[],capture:()=>1},state={}
+  const decide=(undo,token)=>stageDecision(doc,storage,state,['one'],undo,token)
+  let token
+  await assert.rejects(decide(false),e=>{
+    token=e.review.token
+    return !!token
+  })
+  await decide(false,token)
+  assert.match(await run('ls-files','--stage'),/^100755/)
+  assert.equal(await run('show',':demo.txt'),base)
+  await decide(true)
+  assert.match(await run('ls-files','--stage'),/^100644/)
+})
+
+test('mode changes prompt with both modes even if the executable bit was staged outside Trace',async t=>{
+  const {run,open,call}=await setup(t)
+  await run('config','core.filemode','false')
+  await run('update-index','--chmod=+x','demo.txt')
+  const doc=await open()
+  const args={id:doc.groups[0].id,stage:true}
+  let stageConfirmation
+  await assert.rejects(call('approve',args),e=>{
+    assert.deepEqual(e.review.files.map(f=>[f.reason,f.oldMode,f.mode]),[['mode','100644','100755']])
+    stageConfirmation=e.review.token
+    return !!stageConfirmation
+  })
+  await call('approve',{...args,stageConfirmation})
+  await call('approve',{...args,undo:true})
+  assert.match(await run('ls-files','--stage'),/^100755/)
+})
+
+test('suspected credentials offer local approval only, while variable references can be staged',async t=>{
+  const {put,run,open,call}=await setup(t)
+  await put('demo.txt',"const password = 'fake-test-only'\n")
+  const doc=await open()
+  const id=doc.groups[0].id
+  await assert.rejects(call('approve',{id,stage:true,stageConfirmation:'x'}),e=>
+    e.code==='STAGE_REVIEW'&&e.review.token===null&&e.review.files[0].reason==='secret'&&!JSON.stringify(e.review).includes('fake-test-only'))
+  const result=await call('approve',{id,stage:false})
+  assert.equal(result.approved.length,1)
+  assert.equal(await run('diff','--cached','--name-only'),'')
+  await put('demo.txt',"const password = '${DATABASE_PASSWORD}'\n")
+  const updated=await open()
+  await call('approve',{id:updated.groups[0].id,stage:true})
+  assert.equal((await run('diff','--cached','--name-only')).trim(),'demo.txt')
+})
+
+test('one file decision covers six independent review items',async t=>{
+  const {put,run,open,call}=await setup(t)
+  const source=Array.from({length:6},(_,i)=>'export function part'+i+'(){ return 1 }\n'+'\n'.repeat(12)).join('')
+  await put('parts.js',source)
+  await run('add','parts.js')
+  await run('commit','-qm','Six functions')
+  await put('parts.js',source.replaceAll('return 1','return 2'))
+  const doc=await open()
+  assert.equal(doc.groups.length,6)
+  const visibleIds=doc.files[0].hunks.map(h=>h.id)
+  const result=await call('approve',{id:doc.groups[2].id,approvalFile:'parts.js',visibleIds,stage:true})
+  assert.equal(result.groups.filter(g=>g.done).length,6)
+  assert.equal(await run('diff','--name-only'),'')
+})
+
+test('file approval stages all remaining blocks across groups, never another file or a partial selection',async t=>{
+  const {put,run,open,decide,base,call}=await setup(t)
+  const changed=base.replace('line 1\n','first\n').replace('line 21','middle').replace('line 40','last')
+  await put('demo.txt',changed)
+  await put('other.txt','outside\n')
+  await open()
+  const doc=await decide('demo.txt',0)
+  const ids=doc.files.find(f=>f.path==='demo.txt').hunks.map(h=>h.id)
+  assert.equal(ids.length,3)
+  const id=doc.groups.find(g=>g.ids.includes(ids[1])).id
+  const args={id,approvalFile:'demo.txt',visibleIds:ids.slice(1),stage:true}
+  await assert.rejects(call('approve',{...args,visibleIds:[ids[1]]}),/zichtbare/)
+  await assert.rejects(call('approve',{...args,approvalFile:'other.txt'}),/selectie/)
+  const {notes}=await call('note',{id:doc.groups.find(g=>g.ids.includes(ids[2])).id,hunk:ids[2],type:'question',text:'Waarom?',offset:0})
+  await assert.rejects(call('approve',args),/opmerkingen/)
+  assert.equal(await run('show',':demo.txt'),base.replace('line 1\n','first\n'))
+  await call('resolve',{note:notes[0].id})
+  const result=await call('approve',args)
+  assert.deepEqual(new Set(result.approved),new Set(ids))
+  assert.equal(await run('show',':demo.txt'),changed)
+  assert.equal((await run('diff','--cached','--name-only')).trim(),'demo.txt')
+})
 
 test('approval stages only the requested block and reopening retains pre-existing staged lines',async t=>{
   const {put,run,open,decide,base,call}=await setup(t)

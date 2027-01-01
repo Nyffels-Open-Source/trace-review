@@ -117,6 +117,30 @@ test('two-column rows align unequal replacements, escape source, and keep unifie
   assert.match(unified,/one.*two.*&lt;new&gt;.*end.*added/)
 })
 
+test('file controls identify blocks from other items and withhold approval for hidden changes',t=>{
+  const saved=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  Object.defineProperty(globalThis,'localStorage',{value:{codeExtent:'changes'},configurable:true})
+  t.after(()=>{if(saved)Object.defineProperty(globalThis,'localStorage',saved);else delete globalThis.localStorage})
+  const noop=()=>''
+  let scope
+  const slot={},el={isConnected:true,querySelector:q=>q==='.code-sheet'?slot:null}
+  const view=createCodeView({esc:s=>s,icon:noop,iconize:noop,btn:(a,t)=>a+' '+t,tally:noop,
+    explanations:{button:noop,slot:noop,inline:()=>()=>''},onFile:noop,onApproval:value=>scope=value})
+  const file={path:'demo.js',status:'M',hunks:['a','b'].map(id=>({id,oldStart:1,newStart:1,lines:['-old','+new']}))}
+  const groups=['a','b'].map(id=>({ids:[id],paths:[file.path],title:id}))
+  const doc={files:[file],groups,approved:[]}
+  view.show(el,doc,groups[0])
+  assert.equal(scope.complete,false)
+  assert.match(slot.innerHTML,/Blok 1 van 2/)
+  assert.match(slot.innerHTML,/hunk:a Blok goedkeuren/)
+  assert.doesNotMatch(slot.innerHTML,/hunk:b/)
+  view.show(el,doc,{ids:['a','b'],paths:[file.path]})
+  assert.deepEqual(scope,{path:file.path,ids:['a','b'],complete:true})
+  file.layout=['a',{hidden:true},'b']
+  view.show(el,doc,{ids:['a','b'],paths:[file.path]})
+  assert.equal(scope,null)
+})
+
 test('whole additions and deletions use one column without changing saved comparison settings',t=>{
   for(const name of ['localStorage','CSS']){
     const descriptor=Object.getOwnPropertyDescriptor(globalThis,name)
