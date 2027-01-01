@@ -7,7 +7,8 @@ import {git} from '../lib/git.mjs'
 import {start} from '../engine.mjs'
 import {readExplanation,explanationPrompt} from '../lib/explain.mjs'
 import {claudeError} from '../lib/agents.mjs'
-import {explanationTarget,createExplanations} from '../web/explain.js'
+import {codeRenderer} from '../web/diff.js'
+import {splitFor,splitAnswer,explanationTarget,createExplanations} from '../web/explain.js'
 import {outdated} from '../web/screenshots.js'
 
 const answer={before:'Drempel 75.',after:'Drempel 50.',evidence:'checkout gebruikt deliveryFee.',possible:'Sommige kopers betalen minder.',check:'Controleer 49 en 50.'}
@@ -143,7 +144,13 @@ test('rendering separates scope, provider, session and revision, with no executa
     {side:'new',from:10,to:15,explanation:'<script>loop</script>'},{side:'old',from:20,to:20,explanation:'Vervallen.'}]}})
   const html=notes.body('one')
   assert.doesNotMatch(html,/<script>/)
-  assert.match(html,/Stap voor stap.*Nu · Regels 10–15.*&lt;script>loop.*Voorheen · Regel 20/s)
+  assert.doesNotMatch(html,/Stap voor stap|Regels 10–15/)
+  for(const split of [true,false]){
+    const rows=codeRenderer(escape,split).changes({oldStart:20,newStart:10,lines:['-old','+next']},notes.inline('one'))
+    assert.match(rows,/Voorheen · Regel 20.*Vervallen.*old/s)
+    assert.match(rows,/Nu · Regels 10–15.*&lt;script>loop.*next/s)
+    assert.doesNotMatch(rows,/<script>/)
+  }
   for(const s of ['Wat verandert er?','Wat is de impact?','Waar moet je op letten?','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen','acceptExplanation:one Goedkeuren'])assert.ok(html.includes(s),s)
   assert.equal(notes.body('all'),'')
   assert.equal(notes.body('two'),'')
@@ -260,4 +267,17 @@ test('root diagrams validate the visible blocks and persist independently of ite
   assert.equal(outdated(after,{folder:'',ids:folderIds.slice(1)},visual),true)
   await call('approve',{hunk:folderIds[0]})
   await assert.rejects(call('explain',{...body,onlyOpen:true}),/leesbaar blok/)
+})
+
+test('split interfaces match unique files and preserve field changes',()=>{
+  const file=(path,status,lines)=>({path,status,hunks:[{id:path,oldStart:1,lines:lines.map(l=>(status==='D'?'-':'+')+l)}]})
+  const a=['export interface A {','  value: number | null;','}']
+  const b=['export interface B {','  form: A;','}']
+  const files=[file('forms.ts','D',[...a,'',...b]),file('a.ts','A',[a[0],'  value: string;','}']),file('b.ts','?',["import type {A} from './a';",...b])]
+  const target={hunk:'forms.ts'}
+  const result=splitAnswer(splitFor({files},target))
+  assert.deepEqual(result.sections.map(s=>s.from),[1,5])
+  assert.match(result.evidence,/value: number \| null → string/)
+  assert.equal(splitFor({files:files.slice(0,2)},target),undefined)
+  assert.equal(splitFor({files:[...files,files[1]]},target),undefined)
 })

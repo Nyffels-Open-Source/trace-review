@@ -132,7 +132,7 @@ test('whole additions and deletions use one column without changing saved compar
     globalThis.localStorage={codeLayout:'split',codeExtent}
     const slot={},el={isConnected:true,querySelector:q=>q==='.code-sheet'?slot:null,closest:()=>null}
     const view=createCodeView({api:()=>assert.fail('unexpected Git request'),esc:s=>s,icon:noop,iconize:noop,btn:noop,tally:noop,
-      explanations:{button:noop,slot:noop},onFile:noop})
+      explanations:{button:noop,slot:noop,inline:()=>()=>''},onFile:noop})
     const files=['A','?','D'].map((status,i)=>({
       status,path:i+'.txt',hunks:[{id:String(i),oldStart:1,newStart:1,lines:status==='D'?['-one','-two']:['+one','+two']}]
     }))

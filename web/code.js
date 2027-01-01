@@ -127,7 +127,7 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     const tag=mine?(done?icon('circle-check')+tr('Goedgekeurd'):''):tr('Ander onderdeel · ')+owner
     const heading=whole&&h.lines.length?'':`<div class="hunk">${esc(diffHeading(h))}</div>`
     return `<section class="code-block ${mine?'mine':'other'}" data-block="${h.id}">
-      ${heading}<div class="patch-tools"><span>${tag||tr('Blok ')+(g.ids.indexOf(h.id)+1)+tr(' van ')+g.ids.length}</span>${explanations.button(h.id)}${actions}</div>${explanations.slot(h.id)}${render.changes(h)}</section>`
+      ${heading}<div class="patch-tools"><span>${tag||tr('Blok ')+(g.ids.indexOf(h.id)+1)+tr(' van ')+g.ids.length}</span>${explanations.button(h.id)}${actions}</div>${explanations.slot(h.id)}<div class="annotated-lines" data-layout="${render.split?'split':'unified'}">${render.changes(h,explanations.inline(h.id))}</div></section>`
   }
 
   function scrollToBlock(container,id){
@@ -286,5 +286,10 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     onlyOpen=false
     show(current.el,current.doc,current.g,true)
   }
-  return {show,action,reset,leave,screen,restoreScroll,jump,get active(){return active},get expanded(){return expanded}}
+  function refreshMarks(){
+    if(!removeMarks)return
+    removeMarks()
+    removeMarks=markChanges(current.el.querySelector('.code-sheet'))
+  }
+  return {refreshMarks,show,action,reset,leave,screen,restoreScroll,jump,get active(){return active},get expanded(){return expanded}}
 }

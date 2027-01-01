@@ -80,25 +80,29 @@ export function codeRenderer(esc,split){
     const content=esc(text)+(noNewline?eol:'')
     return split?pair(cell('',old,'',content),cell('',now,'',content)):cell('',old+'</span><span>'+now,'',content)
   }
-  function changes(h){
+  function changes(h,note=()=>''){
     const parts=[]
     let pending=[]
     for(const row of changeRows(h)){
       if(row.text!==undefined){
-        parts.push(pending.join(''),context(row.old,row.now,row.text,row.noNewline))
+        parts.push(pending.join(''),note(row.old,row.now),context(row.old,row.now,row.text,row.noNewline))
         pending=[]
         continue
       }
       const {left,right}=row
       const a=left?cell('removed',left.n+(split?'':'</span><span>'),'−',value(left,right)):blank
       const b=right?cell('added',(split?'':'</span><span>')+right.n,'+',value(right,left)):blank
-      if(split)parts.push(pair(a,b))
+      const before=left?note(left.n,null):'',after=right?note(null,right.n):''
+      if(split){
+        if(before||after)parts.push(pair('<div>'+before+'</div>','<div>'+after+'</div>'))
+        parts.push(pair(a,b))
+      }
       else{
-        if(left)parts.push(a)
-        if(right)pending.push(b)
+        if(left)parts.push(before,a)
+        if(right)pending.push(after,b)
       }
     }
     return parts.join('')+pending.join('')
   }
-  return {context,changes}
+  return {context,changes,split}
 }

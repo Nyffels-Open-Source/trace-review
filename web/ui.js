@@ -1,3 +1,5 @@
+import {splitFor,splitAnswer} from './explain.js'
+import {codeRenderer} from './diff.js'
 import {tr,language,readLanguage,languagePicker,locale,setLanguage,translatedError,groupTitle,diffHeading} from './i18n.js'
 import {createScreenshots,outdated,hasVisualChanges} from './screenshots.js'
 import {terrain} from './terrain.js'
@@ -367,6 +369,7 @@ function diagram(g,data){
     <section class="detail"><details open><summary>${icon('corner-down-right')}${esc(hit.path)}:${hit.line} ${icon('chevron-down')}</summary>${codeLines(hit)}</details><p>${txt}</p></section>${info}`
 }
 function renderLines(h,compact){
+  const note=explanations.inline(h.id)
   let old=h.oldStart,now=h.newStart
   const first=h.lines.findIndex(l=>l[0]==='-'||l[0]==='+')
   const min=compact?Math.max(0,first-1):0
@@ -378,7 +381,7 @@ function renderLines(h,compact){
     if(i<min)continue
     const other=d&&h.lines[i+1]?.startsWith('+')?h.lines[i+1]:a&&h.lines[i-1]?.startsWith('-')?h.lines[i-1]:null
     const [before,middle,after]=emphasize(l.slice(1),other?.slice(1))
-    lines.push(`<div class="diffline ${a?'added':d?'removed':''}"><span>${left}</span><span>${right}</span><code>${esc(l[0])}${esc(before)}${middle?'<mark>'+esc(middle)+'</mark>':''}${esc(after)}</code></div>`)
+    lines.push(note(left,right),`<div class="diffline ${a?'added':d?'removed':''}"><span>${left}</span><span>${right}</span><code>${esc(l[0])}${esc(before)}${middle?'<mark>'+esc(middle)+'</mark>':''}${esc(after)}</code></div>`)
   }
   return lines.join('')
 }
@@ -394,7 +397,7 @@ function preview(g,symbol){
   return `<div class="row diffheader"><h3>${tr('Gewijzigde code')}</h3><span class="spacer"></span>${explanations.button()}${btn('tab:code',(g.ids.length>1?tr('Alle ')+blocks(g.ids.length):tr('Volledige diff'))+' '+icon('arrow-right'),'smallbtn')}</div>
     ${explanations.slot()}
     <article class="patch"><div class="filename">${icon('file-code-2')}<b>${label}</b>${doc.approved.includes(h.id)?icon('circle-check'):''}${tally(h.add,h.del)}${explanations.button(h.id)}</div>${explanations.slot(h.id)}
-      ${h.lines.length?'':'<div class="hunk">'+esc(diffHeading(h))+'</div>'}${renderLines(h,true)}
+      ${h.lines.length?'':'<div class="hunk">'+esc(diffHeading(h))+'</div>'}<div class="annotated-lines" data-layout="preview">${renderLines(h,true)}</div>
       ${h.lines.length>6?`<div class="truncated">${tr('Fragment van dit blok')}</div>`:''}</article>`
 }
 const explanations=createExplanations({btn,icon,esc,message,name,getContext:()=>({doc,provider,current:selected()})})
@@ -523,7 +526,8 @@ function review(){
   }
   const done=all.every(t=>t.done||t.blocked),hasNext=visible().some(i=>i!==at&&!all[i].done&&!all[i].blocked)
   const tabs=[['impact','workflow','Impact'],['code','code-xml','Code'],['tests','flask-conical',tr('Tests')],...visualTabs(g)]
-  const tag=g.done?'<span class="badge green">'+icon('check')+`${tr('Goedgekeurd')}</span>`:g.flag?'<span class="badge warn">'+icon('triangle-alert')+esc(tr(g.flag))+'</span>':''
+  const split= !g.blocked&&splitFor(doc,{group:g})
+  const tag=g.done?'<span class="badge green">'+icon('check')+`${tr('Goedgekeurd')}</span>`:split&&g.flag==='Verwijdering'?'<span class="badge green">'+tr('Interfaces opgesplitst')+'</span>':g.flag?'<span class="badge warn">'+icon('triangle-alert')+esc(tr(g.flag))+'</span>':''
   const detail=g.partial?tr('Deel van dit onderdeel · ')+blocks(g.ids.length):g.ai?esc(g.summary):g.paths.length>1?files(g.paths.length):tab==='tests'?esc(g.paths[0]):''
   const pending=g.ids.length-g.checked
   const action=pending>1?tr('{n} blokken goedkeuren',{n:fmt(pending)}):tr('Goedkeuren')
@@ -1048,10 +1052,23 @@ function revealChat(){
   document.body.classList.add('chat-open')
 }
 function refreshExplanations(token){
+  let changed=false
+  if(!doc)return
+  const hunks=new Map(doc.files.flatMap(f=>f.hunks.map(h=>[h.id,h])))
   for(const slot of document.querySelectorAll('.why-slot')){
     const key=slot.dataset.why
-    if(!token||key===token)slot.innerHTML=explanations.body(key)
+    if(token&&key!==token)continue
+    slot.innerHTML=explanations.body(key)
+    const lines=slot.parentElement.querySelector(':scope > .annotated-lines')
+    if(!lines||key==='all')continue
+    if(!lines.querySelector('.line-note')&&!slot.querySelector('.explanation'))continue
+    changed=true
+    const h=hunks.get(key)
+    if(!h)continue
+    const layout=lines.dataset.layout
+    lines.innerHTML=layout==='preview'?renderLines(h,true):codeRenderer(esc,layout==='split').changes(h,explanations.inline(key))
   }
+  if(changed)codeView.refreshMarks()
   iconize()
 }
 function revealExplanation(token){
@@ -1143,6 +1160,13 @@ async function explain(token){
   if(previous?.loading)return
   if(previous?.answer){
     previous.hidden=false
+    revealExplanation(token)
+    return
+  }
+  const moves=splitFor(doc,target)
+  if(moves){
+    if(!target.hunk&&document.querySelector('[data-why="'+CSS.escape(target.group.ids[0])+'"]'))return explain(target.group.ids[0])
+    explanations.save(target,{answer:splitAnswer(moves)})
     revealExplanation(token)
     return
   }

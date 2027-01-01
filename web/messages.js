@@ -790,3 +790,12 @@ export const messages={
   'Zonder diff':['Without diff','Sans diff'],
   'zouden verloren gaan. Controleer dit bestand handmatig.':['would be lost. Check this file manually.','seraient perdues. Vérifiez le fichier manuellement.'],
 }
+Object.assign(messages,{
+  'Lokale vergelijking':['Local comparison','Comparaison locale'],
+  'Interfaces opgesplitst':['Interfaces split into files','Interfaces réparties par fichier'],
+  'Velden ongewijzigd':['Fields unchanged','Champs inchangés'],
+  '{n} interfaces stonden samen in één bestand.':['{n} interfaces shared one file.','{n} interfaces étaient réunies dans un fichier.'],
+  'Elke interface staat nu in een eigen bestand in dezelfde map.':['Each interface now has its own file in the same folder.','Chaque interface a désormais son propre fichier dans le même dossier.'],
+  'Imports via het oude bestand kunnen nog aanpassing vereisen.':['Imports from the old file may need updating.','Les imports depuis l’ancien fichier peuvent nécessiter une mise à jour.'],
+  'Controleer de importpaden en de types op de plaatsen waar de interfaces worden gebruikt.':['Check import paths and types where the interfaces are used.','Vérifiez les chemins des imports et les types là où les interfaces sont utilisées.']
+})
