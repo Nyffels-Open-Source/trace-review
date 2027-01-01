@@ -1,3 +1,4 @@
+import {launcher} from './lib/launcher.mjs'
 import {setTimeout as delay} from 'node:timers/promises'
 import {mkdir,readFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
@@ -40,6 +41,7 @@ export async function start({dbPath,invoke=agent,login=claudeLogin,pulls={}}={})
   const data=process.env.TRACE_DATA||join(process.env.LOCALAPPDATA||join(homedir(),'.local','share'),'TraceReview')
   if(!dbPath)await mkdir(data,{recursive:true})
   const database=store(dbPath||join(data,'reviews.sqlite'))
+  const projects=launcher(database,invoke)
   const tabs=new Map(),changes=changeMonitor()
   const busy=()=>[...tabs.values()].some(t=>t.busy())
   return {
@@ -53,7 +55,7 @@ export async function start({dbPath,invoke=agent,login=claudeLogin,pulls={}}={})
         database.forgetTab(id)
         return {ok:true}
       }
-      if(!tabs.has(id))tabs.set(id,review(database.forTab(id),invoke,login,changes,busy,id?1:5,{data,...pulls}))
+      if(!tabs.has(id))tabs.set(id,review(database.forTab(id),invoke,login,changes,busy,id?1:5,{data,...pulls},projects))
       return tabs.get(id).api(route,b,onDelta)
     },
     close(){
@@ -61,11 +63,12 @@ export async function start({dbPath,invoke=agent,login=claudeLogin,pulls={}}={})
       tabs.clear()
       changes.close()
       database.close()
+      return projects.close()
     }
   }
 }
 
-function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
+function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls,projects){
   const selection=createSelection(storage,invoke,invoke===agent)
   const steering=new Map(),jobs=new Map(),cache=new Map(),choices=new Map(),seen=new Map()
   let authenticating,closing=false
@@ -141,7 +144,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       return expose(d)
     }
     if(route==='stopPull'){jobs.get('pull')?.abort();return {ok:true}}
-    ensure([...deskActions,...gitRoutes,'chatImage','screenshotPlan','selection','check','stop','impact','fileBase','sessions','conversation','openSession','toggle','link','approve','chat','plan','explain'].includes(route),'Onbekende actie.')
+    ensure([...deskActions,...gitRoutes,'project','chatImage','screenshotPlan','selection','check','stop','impact','fileBase','sessions','conversation','openSession','toggle','link','approve','chat','plan','explain'].includes(route),'Onbekende actie.')
     if(route==='stop'&&b.taskId!==undefined){
       jobs.get('analysis:'+b.taskId)?.abort()
       return {ok:true}
@@ -152,6 +155,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       throw staleReview('Deze review is verouderd. Klik op Vernieuwen.')
     }
     const {root,base}=doc
+    if(route==='project')return projects.request(doc,b)
     if(route==='chatImage'){
       const path=typeof b.path==='string'?b.path.replaceAll('\\','/'):''
       const error='Afbeelding niet beschikbaar in deze werkmap.'
@@ -577,5 +581,5 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     const response=await dispatch(service,line,event=>process.stdout.write(JSON.stringify(event)+'\n'))
     process.stdout.write(JSON.stringify(response)+'\n')
   })
-  input.on('close',()=>{service.close();process.exit(0)})
+  input.on('close',async()=>{await service.close();process.exit(0)})
 }

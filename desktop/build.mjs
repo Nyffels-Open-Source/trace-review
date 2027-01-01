@@ -20,6 +20,7 @@ const copy=(from,to)=>{
   copyFileSync(from,to)
 }
 
+if(windows)dotnet('publish','runner/TraceRunner.csproj','-c','Release','--nologo','-o',join(runtime,'runner'),'-p:NuGetAudit=false')
 dotnet('build','tools/Semantics.csproj','-c','Release','--nologo')
 if(!portable)dotnet('publish','desktop/Trace.csproj','-c','Release','--nologo','-o',out,'-p:NuGetAudit=false')
 const node=join(runtime,windows?'node.exe':'node')

@@ -66,6 +66,12 @@ Click the branch name to switch a clean checkout, open an existing worktree in a
 
 For a text conflict, edit the file yourself or request an AI suggestion. This sends the file to the selected agent for a read-only proposal. Check the result, save and stage, then continue or abort. Handle binary, sensitive or oversized files externally. Pull request reviews stay read-only.
 
+## Start a project
+
+Choose **Start project** next to Sync in a local checkout, even with no diff. The selected agent prepares the service list and startup order, with local detection as a fallback. Check the first-run summary and choose **Trust and start**. Subsequent clicks start missing services without AI. Use the dropdown settings to customize the profile. Only approve trusted projects. Scripts run with your local privileges and can modify files or data. The profile is saved locally per working tree. Changes to launch configuration require a new review. Pull request snapshots have no launcher.
+
+Use the dropdown to start missing services, open a local app, view filtered logs or stop and restart individual services. Trace shares the service list between tabs of the same checkout and stops its managed processes on exit. An occupied port is a conflict unless the expected response matches or you explicitly monitor an external endpoint. Without a URL, Trace only reports process status. Configure separate ports, API URLs and database names for each worktree as supported by your app. Never enter credentials. See the [Dutch guide](README.nl.md#projectservices) for examples.
+
 ## Screenshots and diagrams
 
 In **Folders**, select **/** or the icon next to a folder to open **Visuals** and **Diagram** in the review pane. Search filters apply to all subfolders. **Open** excludes approved blocks. Select a file to return to its review. You can continue reviewing while a screenshot or diagram is being prepared.

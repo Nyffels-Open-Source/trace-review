@@ -1,6 +1,8 @@
 import {lineQuestions} from './line-questions.js'
+import {withApprovalFeedback} from './approval.js'
 import {splitFor,splitAnswer} from './explain.js'
 import {commitPanel} from './commit.js'
+import {projectPanel} from './launch.js'
 import {gitPanel} from './branches.js'
 import {codeRenderer} from './diff.js'
 import {tr,language,readLanguage,languagePicker,locale,setLanguage,translatedError,groupTitle,diffHeading} from './i18n.js'
@@ -248,7 +250,7 @@ function topbar(){
     $('#top').innerHTML=brand+`<div class="line"></div>
       ${btn('open',icon('folder-git-2')+'<b>'+esc(doc.name)+'</b>'+icon('chevron-down'),'project',tr('Project wisselen · ')+(doc.pull?.url||doc.root))}
       ${doc.pull?'<span class="branch">'+icon('git-branch')+'<span>'+branch+'</span></span>':btn('git:home',icon('git-branch')+'<span>'+branch+'</span>'+icon('chevron-down'),'branch',tr('Branches en worktrees'))}
-      ${commits.syncButton(doc)}
+      ${commits.syncButton(doc)}${launchPanel.top()}
       ${doc.pull?btn('pullInfo',icon('arrow-right')+'<span>'+basis+'</span>','pr-status',tr('PR-details')):btn('base',icon('git-compare-arrows')+`<span>${tr('Basis ')}<b>`+basis+'</b></span>'+icon('chevron-down'),'base',tr('Vergelijkingsbasis kiezen · ')+doc.base)}
       ${btn('pulls',icon('git-pull-request')+'<span>PR</span>','pull-open',tr('Pull request openen'))}
       <div class="spacer"></div>${busyText()}${stopPull}${analyses.size?btn('tasks',icon('loader-circle')+analyses.size,'outline',tr('AI-taken')):''}
@@ -707,7 +709,7 @@ function chat(){
     ${recovery?btn('recoverDraft',icon('undo-2')+tr('Concept uit vorige diff ophalen'),'suggest',tr('Tekst toevoegen als vraag over de huidige selectie')):''}
     <form id="compose" class="composer ${edit?'edit':''}">
     <div class="modes" role="group" aria-label="${tr('Werkwijze')}">${[tr('Vragen'),tr('Aanpassen')].map((m,i)=>`<button type="button" data-act="mode:${i}" aria-pressed="${edit===!!i}">${icon(i?'pencil-line':'message-circle')}${m}</button>`).join('')}</div>
-    <textarea aria-label="${tr('Opdracht voor')} ${name(provider)}" maxlength="8000" rows="3" placeholder="${edit?tr('Welke aanpassing wil je?'):tr('Stel een vraag aan ')+name(provider)+'…'}" ${!ready?'disabled':''}>${esc(drafts.get(draftKey())||'')}</textarea>
+    <textarea aria-label="${tr('Opdracht voor')} ${name(provider)}" maxlength="8000" rows="3" placeholder="${edit?tr('Welke aanpassing wil je?'):!ready&&!doc.pull?'/project status':tr('Stel een vraag aan ')+name(provider)+'…'}" ${!ready&&(doc.pull||edit)?'disabled':''}>${esc(drafts.get(draftKey())||'')}</textarea>
     <div class="row"><small>${conversation.busy&&!submit&&!edit?tr('Sessie bezig · vragen worden apart beantwoord'):edit?tr('Kan bestanden wijzigen'):tr('Alleen lezen')}</small><div class="spacer"></div>
     ${submit?ico('stop','square',tr('Stop opdracht'),'send'):''}${steer?'<button type="submit" class="primary">'+tr('Bijsturen')+'</button>':submit?'':'<button type="submit" class="send" aria-label="'+(edit?tr('Opdracht controleren'):tr('Vraag versturen'))+'" '+(!ready||job||(conversation.busy&&edit)?'disabled':'')+'>'+icon('arrow-up')+'</button>'}</div></form></div>`
   iconize()
@@ -749,6 +751,7 @@ function syncSelection(){
   items()
 }
 function updateNextButton(){
+  if(job===tr('Controleren'))return
   const next=$('[data-act="next"]')
   const hasNext=visible().some(i=>i!==at&&!doc.groups[i].done&&!doc.groups[i].blocked)
   if(next)next.disabled=!hasNext
@@ -788,7 +791,9 @@ async function approve(hunk){
   const offset=$('.scroll')?.scrollTop||0
   job=tr('Controleren')
   const before=doc
-  try{doc=await api('approve',{hunk,undo,stage:!doc.pull})}finally{job=''}
+  try{
+    doc=await withApprovalFeedback($('#review'),hunk,undo,()=>api('approve',{hunk,undo,stage:!doc.pull}))
+  }finally{job=''}
   if(doc.base===':index'||doc.groups.length!==before.groups.length){
     const updated=doc
     doc=before
@@ -824,6 +829,7 @@ const login=createClaudeLogin({
     else notice(tr('Aangemeld bij Claude Code. Je kunt verder.'))
   }
 })
+const launchPanel=projectPanel({api,btn,esc,icon,iconize,dialog,modal,notice,message,get:()=>({doc,active:workspace.active,agent:config.available[provider]?provider:null})})
 const branches=gitPanel({btn,icon,esc,dialog,modal,run:runDesk,onSync:reply=>commits.outcome(reply),
   context:()=>({doc,provider}),open:root=>workspace.open(root,'HEAD',provider),
   reload:()=>openRepo(doc.root,'HEAD',true)})
@@ -1312,6 +1318,12 @@ async function steerChat(active,question){
 function send(){
   const question=$('#compose textarea').value.trim()
   if(!question||history)return
+  if(!doc.pull&&!edit&&/^\/project(?:\s|$)/.test(question)){
+    drafts.delete(draftKey())
+    $('#compose textarea').value=''
+    workspace.draft(hasDraft())
+    return launchPanel.command(question)
+  }
   if(job){
     const active=awaiting
     if(!active||active.steering||provider!=='codex'||active.key!==draftKey()||active.session!==conversationKey())return
@@ -1322,7 +1334,7 @@ function send(){
     return steerChat(active,question)
   }
   if(conversation.busy&&edit)return
-  if(!doc.sessions[provider]&&(!selected()||selected().blocked))return
+  if(!config.available[provider]||!doc.sessions[provider]&&(!selected()||selected().blocked))return
   if(edit){
     dialog(tr('Aanpassing laten uitvoeren'),`<p>${name(provider)}${tr(' mag bestanden wijzigen in ')}<b>${esc(doc.root)}</b>. De opdracht kan ook andere onderdelen raken. Trace leest de wijzigingen daarna opnieuw in.</p>
     <p><b>${esc(selected()?.title||tr('Zonder diff'))}</b><br>${esc(scopeLabel())}</p><blockquote>${esc(question)}</blockquote>${btn('confirmEdit',tr('Aanpassing uitvoeren'),'primary')+btn('close',tr('Annuleren'),'ghost')}`)
@@ -1347,6 +1359,8 @@ async function act(action,source){
     setTimeout(()=>source.textContent=tr('Kopiëren'),1800)
     return
   }
+  if(a==='launch')return launchPanel.action(k,action.split(':')[2])
+  if(job===tr('Controleren')&&['approve','hunk','confirmGroup','acceptExplanation','next'].includes(a))return
   if(a==='tasks')return taskList()
   if(a==='stopTask')return api('stop',{taskId:k})
   if(a==='stopPull')return api('stopPull')
@@ -1532,6 +1546,8 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('input',e=>{
   if(e.target.matches('#compose textarea')){
+    const submit=$('#compose button[type="submit"]')
+    if(submit&&!job&&!doc.pull&&!edit)submit.disabled=!/^\/project(?:\s|$)/.test(e.target.value.trim())&&(!config.available[provider]||!doc.sessions[provider]&&(!selected()||selected().blocked))
     if(e.target.value)drafts.set(draftKey(),e.target.value)
     else drafts.delete(draftKey())
     workspace.draft(hasDraft())
@@ -1560,7 +1576,7 @@ document.addEventListener('change',e=>{
 })
 document.addEventListener('keydown',workspace.keyboard,true)
 document.addEventListener('keydown',e=>{
-  if(login.open||$('.line-question:popover-open'))return
+  if(login.open||$('.line-question:popover-open')||$('.launch-menu:popover-open'))return
   if(modal.open&&$('.session-picker:not([hidden])')&&!e.isComposing){
     if(e.ctrlKey&&e.key.toLowerCase()==='f'){e.preventDefault();$('#find-session').select();return}
     const input=e.target.id==='find-session'

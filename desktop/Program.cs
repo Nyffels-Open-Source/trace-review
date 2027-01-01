@@ -452,12 +452,9 @@ internal sealed class ReviewWindow : Form
         {
             if (!engine.HasExited)
             {
-                if (running.Count != 0) engine.Kill(entireProcessTree: true);
-                else
-                {
-                    engine.StandardInput.Close();
-                    if (!engine.WaitForExit(1500)) engine.Kill(entireProcessTree: true);
-                }
+                engine.StandardInput.Close();
+                // Give the shared launcher time to stop owned jobs in reverse order.
+                if (!engine.WaitForExit(10000)) engine.Kill(entireProcessTree: true);
             }
         }
         catch (InvalidOperationException) { }

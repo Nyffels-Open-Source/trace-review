@@ -187,6 +187,10 @@ details[open] summary svg:last-child{transform:rotate(180deg)}
 footer{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:13px var(--pad)}
 footer .ghost{margin-left:-10px}
 footer .primary{padding:11px 17px}
+#review button[data-approval]{opacity:1;cursor:progress}
+#review button[data-approval=pending]::before{content:'';width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+#review button[data-approval=done]{background:var(--mint);color:var(--green);cursor:default}
+#review button[data-approval=done]::before{content:'✓';font-weight:700}
 .patch,.source{background:var(--paper);border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:7px 0 15px}
 .filename,.hunk{padding:8px 12px;font-size:12px;overflow-wrap:anywhere}
 .filename{background:var(--panel);border-bottom:1px solid var(--line)}
