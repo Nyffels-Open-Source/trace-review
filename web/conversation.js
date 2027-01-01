@@ -42,20 +42,42 @@ export function conversationLinks(doc,provider,row,session){
   return {links,review}
 }
 
+export {chatMarkup} from './markdown.js'
+
 export function renderConversation(state,doc,provider,session,{name,icon,esc,btn,message}){
   const stamp=new Intl.DateTimeFormat(locale(),{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
   let html=state.cursor?btn('older',icon('chevron-up')+(state.older?tr('Laden…'):tr('Oudere berichten')),'older','',state.loading):''
-  if(!state.messages.length&&!state.error&&!state.delivered){
+  const local=doc.messages.filter(m=>m.local&&m.session===session&&m.provider===provider)
+  const appendLocal=until=>{
+    while(local.length&&local[0].time<=until){
+      const m=local.shift()
+      html+='<div class="bubble">'+esc([m.question,...(m.extra||[])].join('\n'))+'</div><div class="response"><b class="row">'+name(provider)+' · '+tr('Alleen in Trace')+'</b><div>'+message(m.answer)+'</div></div>'
+    }
+  }
+  if(!state.messages.length&&!local.length&&!state.error&&!state.delivered){
     html+=state.loading?'<div class="running" role="status">'+icon('loader-circle')+`${tr('Gesprek laden…')}</div>`:
       `<p class="muted">${tr('Nog geen berichten in dit gesprek.')}</p>`
   }
-  let missing=false
+  const last=new Map()
+  for(const row of state.messages)if(row.turn&&row.role==='assistant')last.set(row.turn,row)
+  const userTurns=new Map()
+  let progress=''
   for(const row of state.messages){
     const {links,review}=conversationLinks(doc,provider,row,session)
     const user=row.role==='user'
+    if(user&&row.date)appendLocal(row.date)
     const when=row.date&&Number.isFinite(row.date)?stamp.format(row.date):''
-    if(!user&&!links.length)missing=true
-    const text=user&&review?review.question:row.text
+    const index=userTurns.get(row.turn)||0
+    const text=user&&review?[review.question,...(review.extra||[])][index]??row.text:row.text
+    if(user)userTurns.set(row.turn,index+1)
+    if(!user&&row.turn&&last.get(row.turn)!==row&&!links.length&&!row.text.includes('::browser-complete')){
+      progress+=message(row.text)
+      continue
+    }
+    if(progress){
+      html+='<details class="chat-progress"><summary>'+tr('Tussenstappen')+'</summary>'+progress+'</details>'
+      progress=''
+    }
     const body=user?'<div class="bubble">'+esc(text)+'</div>':
       '<div class="response"><div>'+message(text)+'</div></div>'
     const jump=links.map(link=>btn('conversationDiff:'+link.id,icon('file-diff')+
@@ -63,11 +85,12 @@ export function renderConversation(state,doc,provider,session,{name,icon,esc,btn
     html+='<article data-message="'+esc(row.key)+'" class="transcript-row '+(user?'mine':'theirs')+'">'+
       '<div class="byline"><b>'+(user?tr('Jij'):name(provider))+'</b><time>'+esc(when)+'</time></div>'+body+jump+'</article>'
   }
+  appendLocal(Infinity)
   const recent=state.delivered
   if(recent&&!state.messages.some(row=>row.id===recent.assistantId)){
     html+='<div class="bubble">'+esc(recent.question)+'</div><div class="response"><b class="row">'+name(provider)+'</b><div>'+message(recent.answer)+'</div></div>'
   }
-  if(missing)html+=`<small class="no-attribution">${tr('Voor berichten zonder diffkoppeling is geen betrouwbare wijziging bekend.')}</small>`
+
   if(state.error)html+='<div class="conversation-error" role="alert">'+esc(state.error)+btn('reloadConversation',tr('Opnieuw laden'),'outline')+'</div>'
   return html
 }

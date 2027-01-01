@@ -318,6 +318,12 @@ dialog:has(.session-picker){width:min(590px,94vw);max-height:94dvh;padding:21px 
 .suggest svg,.startchat h3{color:var(--dim)}
 .bubble{white-space:pre-wrap;align-self:end;background:var(--wash);border-radius:11px 11px 2px 11px;padding:10px 14px;max-width:93%}
 .response>div,blockquote{white-space:pre-wrap}
+.chat-progress{color:var(--dim);font-size:12px;margin:12px 0}
+.chat-progress summary{cursor:pointer}
+.chat-link{color:var(--accent);display:inline;text-align:left;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;white-space:normal}
+.chat-card{display:block;width:100%;margin:6px 0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;text-decoration:none}
+.chat-card img{display:block;width:100%;height:auto;border-radius:4px}
+.response pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);padding:10px;border-radius:6px}
 .response b.row{margin-bottom:6px;color:var(--accent)}
 .response code{font:13px var(--mono);background:var(--soft);border:1px solid var(--line);border-radius:3px;padding:1px 3px}
 .change-set{border-left:2px solid var(--wire);padding:3px 12px}

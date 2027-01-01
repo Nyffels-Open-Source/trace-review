@@ -73,25 +73,28 @@ export function codeRenderer(esc,split){
     const [before,mark,after]=emphasize(cell.text,other?.text)
     return esc(before)+(mark?'<mark>'+esc(mark)+'</mark>':'')+esc(after)+(cell.noNewline?eol:'')
   }
-  const cell=(cls,n,sign,text)=>`<div class="code-cell ${cls}"><span>${n}</span><i>${sign}</i><code>${text}</code></div>`
+  let first=true
+  const focus=()=>{const index=first?0:-1;first=false;return index}
+  const cell=(cls,n,sign,text,side,line)=>`<div class="code-cell ${cls}"${side?' tabindex="'+focus()+'" title="'+tr('Vraag over deze regel')+'" data-line="'+side+':'+line+'"':''}><span>${n}</span><i>${sign}</i><code>${text}</code></div>`
   const pair=(left,right)=>'<div class="code-pair">'+left+right+'</div>'
   const blank='<div class="code-gap" aria-hidden="true"></div>'
-  const context=(old,now,text,noNewline=false)=>{
+  const context=(old,now,text,noNewline=false,interactive=false)=>{
     const content=esc(text)+(noNewline?eol:'')
-    return split?pair(cell('',old,'',content),cell('',now,'',content)):cell('',old+'</span><span>'+now,'',content)
+    return split?pair(cell('',old,'',content,interactive&&'old',old),cell('',now,'',content,interactive&&'new',now)):cell('',old+'</span><span>'+now,'',content,interactive&&'new',now)
   }
   function changes(h,note=()=>''){
+    first=true
     const parts=[]
     let pending=[]
     for(const row of changeRows(h)){
       if(row.text!==undefined){
-        parts.push(pending.join(''),note(row.old,row.now),context(row.old,row.now,row.text,row.noNewline))
+        parts.push(pending.join(''),note(row.old,row.now),context(row.old,row.now,row.text,row.noNewline,true))
         pending=[]
         continue
       }
       const {left,right}=row
-      const a=left?cell('removed',left.n+(split?'':'</span><span>'),'−',value(left,right)):blank
-      const b=right?cell('added',(split?'':'</span><span>')+right.n,'+',value(right,left)):blank
+      const a=left?cell('removed',left.n+(split?'':'</span><span>'),'−',value(left,right),'old',left.n):blank
+      const b=right?cell('added',(split?'':'</span><span>')+right.n,'+',value(right,left),'new',right.n):blank
       const before=left?note(left.n,null):'',after=right?note(null,right.n):''
       if(split){
         if(before||after)parts.push(pair('<div>'+before+'</div>','<div>'+after+'</div>'))

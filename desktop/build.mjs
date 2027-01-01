@@ -39,6 +39,8 @@ for(const file of ['Microsoft.CodeAnalysis.CSharp.dll','Microsoft.CodeAnalysis.d
   copy(join(helper,file),join(runtime,helper,file))
 }
 cpSync('web',ui,{recursive:true})
+copy('node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs',join(ui,'markdown-parser.js'))
+copy('node_modules/markdown-it/LICENSE',join(licenses,'Markdown-it.txt'))
 copy('node_modules/lucide/dist/umd/lucide.min.js',join(ui,'icons.js'))
 copy('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',join(ui,'inter.woff2'))
 copy('node_modules/@fontsource-variable/inter/LICENSE',join(licenses,'Inter.txt'))

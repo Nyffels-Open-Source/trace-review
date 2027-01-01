@@ -5,9 +5,9 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {start,dispatch} from '../engine.mjs'
 import {git} from '../lib/git.mjs'
-import {originalApp} from '../lib/agents.mjs'
+import {originalApp,linePrompt} from '../lib/agents.mjs'
 import {codexPage,claudePage,claudeStream,codexWorking,claudeWorking} from '../lib/conversations.mjs'
-import {mergePage,conversationLinks,renderConversation} from '../web/conversation.js'
+import {chatMarkup,mergePage,conversationLinks,renderConversation} from '../web/conversation.js'
 
 const id='20000000-0000-4000-8000-000000000311'
 const other='20000000-0000-4000-8000-000000000322'
@@ -104,7 +104,7 @@ test('transcript merges by item ID, preserves repeated questions, escapes text a
   assert.equal(links.review,undefined)
   assert.equal(links.links[0].kind,'Huidige diff')
   const html=renderConversation(state,doc,'codex',id,{esc:s=>s.replaceAll('<','&lt;'),message:s=>s,icon:()=>'',name:s=>s,btn:()=>''})
-  assert.doesNotMatch(html,/<img>/)
+  assert.doesNotMatch(html,/<img>|zonder diffkoppeling/)
   assert.match(html,/&lt;img>/)
 })
 
@@ -193,4 +193,70 @@ test('a session is locked across two Trace services and released even after fail
   gate.resolve()
   await assert.rejects(first,/Gestopt/)
   assert.equal((await two.api('conversation',data)).busy,false)
+})
+
+test('line questions distinguish versions, validate boundaries and render safe message cards',()=>{
+  const h={path:'a.cs',oldStart:9,newStart:9,lines:['-old','+next']}
+  for(const [side,word] of [['old','old'],['new','next']]){
+    const prompt=linePrompt(h,{side,from:9,to:9},'Waarom?')
+    assert.ok(prompt.includes('"code":"9 '+word+'"'))
+  }
+  assert.throws(()=>linePrompt(h,{side:'new',from:9,to:10},'Waarom?'),/regel/)
+  const html=chatMarkup('::browser-complete{title="Klaar"}\n[Bron](src/a.cs#L9) ![foto](img.png) <img>',s=>s.replaceAll('<','&lt;'),[{path:'src/a.cs',hunks:[{id:'one'}]}])
+  assert.match(html,/conversationDiff:one/)
+  assert.match(html,/previewImage/)
+  assert.doesNotMatch(html,/browser-complete|<img>|\]\(/)
+})
+
+test('line threads and busy-session replies are isolated, steerable and never replay edits',async t=>{
+  const dir=await fixture(t),root=join(dir,'repo')
+  await mkdir(root)
+  await git(root,['init','-q'])
+  await writeFile(join(root,'file.cs'),Array(8).fill('//').join('\n')+'\n[Decorator]\nclass Sample {}\n')
+  const gate=Promise.withResolvers(),entered=Promise.withResolvers()
+  let steer,edits=0
+  const invoke=async(p,path,r)=>{
+    if(r.list)return [{id,cwd:root}]
+    if(r.history)return {messages:[{role:'assistant',text:'Voorbeeldcontext'}]}
+    if(r.session){
+      if(r.edit)edits++
+      throw Object.assign(Error('Bezet'),{code:'SESSION_BUSY'})
+    }
+    assert.equal(r.edit,false)
+    assert.equal(r.analysis,true)
+    if(r.onSteer){
+      assert.match(r.prompt,/Voorbeeldcontext/)
+      r.onSteer(async text=>{steer=text})
+      entered.resolve()
+      await gate.promise
+    }else{
+      assert.match(r.prompt,/9 \[Decorator\]/)
+      assert.match(r.prompt,/eerder antwoord/)
+    }
+    return {answer:'Antwoord',session:other}
+  }
+  const service=await start({dbPath:join(dir,'db'),invoke})
+  t.services=[service]
+  const doc=await service.api('open',{root})
+  const data={root,base:doc.base,branch:doc.branch,revision:doc.revision,session:id,provider:'codex',id:doc.groups[0].id,hunk:doc.groups[0].ids[0],question:'Waarom?',chatId:'test'}
+  await service.api('sessions',data)
+  await service.api('link',data)
+  const chat=service.api('chat',data)
+  await entered.promise
+  try{
+    await assert.rejects(service.api('steer',{...data,chatId:'other'}),/afgelopen/)
+    await service.api('steer',{...data,question:'Geef een voorbeeld'})
+    assert.match(steer,/Geef een voorbeeld/)
+    const line={side:'new',from:9,to:9,history:[{q:'Vraag',a:'eerder antwoord'}]}
+    const answer=await service.api('explain',{...data,line,taskId:'line'})
+    assert.equal(answer.answer,'Antwoord')
+  }finally{gate.resolve()}
+  const after=await chat
+  assert.equal(after.sessions.codex,id)
+  assert.equal(after.messages.length,1)
+  assert.equal(after.messages[0].local,true)
+  assert.deepEqual(after.messages[0].extra,['Geef een voorbeeld'])
+  await assert.rejects(service.api('chat',{...data,edit:true}),/Bezet/)
+  assert.equal(edits,1)
+  await assert.rejects(service.api('chatImage',{...data,path:'../outside.png'}))
 })

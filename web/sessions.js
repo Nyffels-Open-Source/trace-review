@@ -23,7 +23,7 @@ export function projectList(groups,query,current,expanded,{esc,icon}){
       const details=[item.label,item.branch,dated?time.format(item.date):'',item.cwd].filter(Boolean).join('\n')
       const status=item.busy?tr('Bezig'):selected?tr('Gekoppeld'):''
       return `<button type="button" class="session-row ${selected?'linked':''}" title="${esc(details)}"
-        data-act="session:${esc(item.id)}" ${item.busy?'disabled':''} aria-current="${selected}">
+        data-act="session:${esc(item.id)}" aria-current="${selected}">
         <span>${esc(item.label)}</span>
         ${item.branch?'<small class="session-branch">'+esc(item.branch)+'</small>':''}
         ${status?'<strong>'+status+'</strong>':'<small>'+(dated?date.format(item.date):'')+'</small>'}

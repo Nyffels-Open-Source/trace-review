@@ -62,8 +62,8 @@
 .why-header .icon{height:26px;width:26px}
 .explanation h4{margin:12px 0 3px;font-size:14px;font-weight:640;letter-spacing:-.016em}
 .explanation h4:first-of-type{margin-top:5px}
-.explanation p{margin:3px 0;max-width:95ch}
-.explanation p b:first-child{color:var(--accent);margin-right:4px;font-size:12.5px}
+.explanation .why-field{margin:4px 0;max-width:95ch}
+.explanation .why-field>b:first-child{color:var(--accent);margin-right:4px;font-size:12.5px}
 .explanation .possible b:first-child{color:var(--gold)}
 .explanation code{font:13px var(--mono);background:var(--soft);padding:1px 3px}
 .why-actions{border-top:1px solid var(--line);margin-top:13px;padding-top:8px}
@@ -100,3 +100,18 @@ body.code-expanded #review footer .primary{padding-block:8px}
 .line-note{padding:7px 14px;border-left:3px solid var(--accent);background:var(--wash);color:var(--ink);font:13px/1.5 Inter,sans-serif;overflow-wrap:anywhere;white-space:normal}
 .line-note b{font-size:12px;color:var(--accent);margin-right:8px}
 .line-note code{font:12.5px var(--mono)}
+.line-note .smallbtn{margin-left:8px;color:var(--accent);font-size:12px;padding:2px 6px}
+.annotated-lines [data-line]{cursor:pointer}
+.annotated-lines [data-line]:is(:hover,:focus-visible){box-shadow:inset 3px 0 var(--accent);background:var(--wash);outline:none}
+.line-question{position:fixed;inset:auto;margin:0;width:min(510px,95vw);max-height:calc(100dvh - 20px);padding:12px 15px;border:1px solid var(--border);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:0 6px 32px #051f1a2b}
+.line-question header{font-size:13px;color:var(--accent)}
+.line-question>code{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--panel);padding:7px 9px;border-radius:6px;margin:6px 0;font:12px var(--mono)}
+.line-question textarea{resize:vertical;width:100%;padding:8px 0;outline:none}
+.line-replies{overflow-wrap:anywhere;max-height:min(54dvh,580px);overflow:auto;font-size:13.5px;overscroll-behavior:contain}
+.line-replies .bubble{margin:14px 0 12px auto;width:fit-content}
+.line-replies .bubble:first-child{margin-top:0}
+.line-replies:has(.ai-prose){padding-right:10px}
+.line-replies:has(.ai-prose) .bubble:not(:first-child){margin-top:22px}
+.line-replies:not(:empty){border-bottom:1px solid var(--line);padding:8px 0}
+.line-replies [role=alert]{color:var(--red)}
+.line-question small{color:var(--dim)}

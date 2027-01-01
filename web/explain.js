@@ -40,7 +40,7 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
         const range=from===to?tr('Regel {n}',{n:from}):tr('Regels {from}–{to}',{from,to})
         const version=side==='old'?tr('Voorheen'):tr('Nu')
         const id=side+from
-        labels.set(id,(labels.get(id)||'')+'<aside class="line-note"><b>'+version+' · '+esc(range)+'</b> '+message(explanation)+'</aside>')
+        labels.set(id,(labels.get(id)||'')+'<aside class="line-note"><b>'+version+' · '+esc(range)+'</b> '+'<div class="line-description">'+message(explanation)+'</div>'+btn('askLine:'+side+':'+from+':'+to,icon('message-circle')+tr('Doorvragen'),'smallbtn')+'</aside>')
       }
     }
     return (left,right)=>(labels.get('old'+left)||'')+(labels.get('new'+right)||'')
@@ -62,13 +62,13 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
     return `<section class="explanation" aria-label="${tr('Uitleg van')} ${agent}">
       <div class="row why-header">${icon('book-open-text')}${agent} · ${target.hunk?tr('Dit blok'):tr('Hele onderdeel')}<span class="spacer"></span>${hide}</div>
       <h4>${tr('Wat verandert er?')}</h4>
-      <p><b>${tr('Voorheen')}</b> ${message(x.before)}</p>
-      <p><b>${tr('Nu')}</b> ${message(x.after)}</p>
+      <div class="why-field"><b>${tr('Voorheen')}</b> ${message(x.before)}</div>
+      <div class="why-field"><b>${tr('Nu')}</b> ${message(x.after)}</div>
       <h4>${tr('Wat is de impact?')}</h4>
-      <p><b>${tr('Uit de code')}</b> ${message(x.evidence)}</p>
-      <p class="possible"><b>${tr('Mogelijk')}</b> ${message(x.possible)}</p>
+      <div class="why-field"><b>${tr('Uit de code')}</b> ${message(x.evidence)}</div>
+      <div class="why-field possible"><b>${tr('Mogelijk')}</b> ${message(x.possible)}</div>
       <h4>${tr('Waar moet je op letten?')}</h4>
-      <p>${message(x.check)}</p>
+      ${message(x.check)}
       ${target.hunk&&x.incomplete?'<p class="possible"><b>'+tr('Het blok is afgekort. De uitleg kan onvolledig zijn.')+'</b></p>':''}
       <div class="why-actions">${btn('askExplanation:'+token,icon('message-circle')+tr('Doorvragen'),'smallbtn')}${btn('editExplanation:'+token,icon('pencil-line')+tr('Aanpassing vragen'),'smallbtn')}<span class="spacer"></span>${approve}</div>
     </section>`

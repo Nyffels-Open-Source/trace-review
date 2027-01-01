@@ -1,10 +1,10 @@
 import {setTimeout as delay} from 'node:timers/promises'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,readFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {createInterface} from 'node:readline'
-import {collect,baseLines,staleReview} from './lib/git.mjs'
+import {collect,baseLines,staleReview,safePath} from './lib/git.mjs'
 import {changeMonitor} from './lib/changes.mjs'
 import {pullSources,fetchPull,parsePull} from './lib/pulls.mjs'
 import {openPull} from './lib/pull-snapshot.mjs'
@@ -12,15 +12,19 @@ import {createSelection} from './lib/selection.mjs'
 import {overlapping} from './lib/attribution.mjs'
 import {flat,annotate} from './lib/analysis.mjs'
 import {dependencyReceipt,reviewChanges,inspectImpact,orderGroups,layer} from './lib/impact.mjs'
-import {capture} from './lib/timeline.mjs'
+import {commitView,commitAction} from './lib/commits.mjs'
+import {synchronize,fetchRemote,restoreStash} from './lib/sync.mjs'
+import {capture,stageDecision} from './lib/timeline.mjs'
 import {screenshotPlan} from './lib/screenshots.mjs'
+import {overview,history,readConflict,change} from './lib/branches.mjs'
 import {deskActions,fresh,work} from './lib/desk.mjs'
 import {store,approve,view,projectKey} from './lib/store.mjs'
 import {sameDir,sessionId} from './lib/sessions.mjs'
 import {localProjects,sessionProjects} from './lib/projects.mjs'
 import {folderGroup,explanationPrompt,readExplanation,readVisual} from './lib/explain.mjs'
-import {agent,available,promptFor,planPrompt,readPlan,claudeLogin} from './lib/agents.mjs'
+import {agent,available,promptFor,linePrompt,planPrompt,readPlan,claudeLogin} from './lib/agents.mjs'
 
+const gitRoutes=['gitView','gitLog','gitConflict','gitPreview','gitApply','commitView','commitSuggest','commitApply','gitSync','gitFetch']
 function ensure(condition,reason){if(!condition)throw Error(reason)}
 
 function taskDetails(before,after,start,provider,edit,interrupted=false){
@@ -63,7 +67,7 @@ export async function start({dbPath,invoke=agent,login=claudeLogin,pulls={}}={})
 
 function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
   const selection=createSelection(storage,invoke,invoke===agent)
-  const jobs=new Map(),cache=new Map(),choices=new Map(),seen=new Map()
+  const steering=new Map(),jobs=new Map(),cache=new Map(),choices=new Map(),seen=new Map()
   let authenticating,closing=false
   const mainRoot=process.argv.find(s=>s.startsWith('--repo='))?.slice(7)
   const read=async(root,base,pull)=>{
@@ -84,6 +88,17 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
     return {...data,timeline:storage.timeline(doc),order:orderGroups(data.groups)}
   }
   async function api(route,b,onDelta,background){
+    if(route==='steer'){
+      const active=steering.get(b.root)
+      ensure(active&&active.id===b.chatId&&b.provider==='codex','Deze opdracht is afgelopen. Verstuur je bericht als vervolgvraag.')
+      const text=String(b.question||'').trim()
+      ensure(text&&text.length<=8000,'Schrijf een vraag van maximaal 8000 tekens.')
+      const steer=await active.ready.promise
+      ensure(steer&&active===steering.get(b.root),'Deze opdracht is afgelopen. Verstuur je bericht als vervolgvraag.')
+      await steer(promptFor([],text,active.edit,active.language))
+      active.extra.push(text)
+      return {ok:true}
+    }
     if(route==='init')return {recent:storage.recent(),available,mainRoot}
     if(route==='cancelClaudeLogin'){
       authenticating?.abort()
@@ -126,7 +141,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       return expose(d)
     }
     if(route==='stopPull'){jobs.get('pull')?.abort();return {ok:true}}
-    ensure([...deskActions,'screenshotPlan','selection','check','stop','impact','fileBase','sessions','conversation','openSession','toggle','link','approve','chat','plan','explain'].includes(route),'Onbekende actie.')
+    ensure([...deskActions,...gitRoutes,'chatImage','screenshotPlan','selection','check','stop','impact','fileBase','sessions','conversation','openSession','toggle','link','approve','chat','plan','explain'].includes(route),'Onbekende actie.')
     if(route==='stop'&&b.taskId!==undefined){
       jobs.get('analysis:'+b.taskId)?.abort()
       return {ok:true}
@@ -137,10 +152,84 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       throw staleReview('Deze review is verouderd. Klik op Vernieuwen.')
     }
     const {root,base}=doc
+    if(route==='chatImage'){
+      const path=typeof b.path==='string'?b.path.replaceAll('\\','/'):''
+      const error='Afbeelding niet beschikbaar in deze werkmap.'
+      ensure(!doc.pull&&path.length<=2048&&!path.startsWith('//')&&!/(^|\/)\.|[\x00-\x1f]/.test(path)&&/\.(png|jpe?g|webp)$/i.test(path),error)
+      const image=await safePath(root,path)
+      ensure(image&&image.size<=3000000,error)
+      const data=await readFile(image.file)
+      const type=data.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'png':
+        data[0]===255&&data[1]===216&&data[2]===255?'jpeg':
+        data.toString('ascii',0,4)==='RIFF'&&data.toString('ascii',8,12)==='WEBP'?'webp':''
+      ensure(type,error)
+      return {src:'data:image/'+type+';base64,'+data.toString('base64')}
+    }
     const load=(path,ref)=>read(path,ref,doc.pull)
     if(doc.pull){
       ensure(!['preview','perform','quality','tasks','screenshotPlan'].includes(route)&&!(route==='chat'&&b.edit),'Pull requests zijn alleen-lezen in Trace.')
       if(route==='check')return {stale:seen.get(key)!==storage.version(doc)}
+    }
+    if(gitRoutes.includes(route)){
+      ensure(!doc.pull,'Pull requests zijn alleen-lezen in Trace.')
+      if(route==='gitLog')return history(doc,b)
+      if(route==='gitView')return {...await overview(doc),recovery:storage.pendingStash(root)}
+      await fresh(doc)
+      if(route==='gitFetch')return fetchRemote(doc)
+      if(route==='gitSync')return synchronize(doc,b,storage)
+      if(route==='commitView')return commitView(doc,storage.get(doc))
+      if(route==='commitApply'){
+        ensure(b.confirmed===true,'Bevestig de Git-actie.')
+        const state=storage.get(doc)
+        const result=await commitAction(doc,state,b)
+        // Unchecked files are still staged against the same base blobs.
+        for(const [id,item] of Object.entries(state.staging||{})){
+          if(b.paths.includes(item.path))delete state.staging[id]
+          else if(item.head===doc.head)item.head=result.head
+        }
+        storage.put(doc,state)
+        if(b.push===true){
+          try{
+            const next=await overview(doc)
+            ensure(next.head===result.head&&doc.branch===next.branch,'Controleer de nieuwe commit.')
+            result.sync=await synchronize(doc,{confirmed:true,token:next.token},storage)
+          }catch(e){result.sync={error:e.message}}
+        }
+        return result
+      }
+      if(route==='commitSuggest')return commitAction(doc,storage.get(doc),{...b,confirmed:false},invoke,AbortSignal.timeout(60000))
+      if(route==='gitConflict'){
+        const controller=new AbortController()
+        ensure(!jobs.has(root),'Er loopt al een opdracht voor dit project.')
+        jobs.set(root,controller)
+        try{return await readConflict(doc,b,invoke,AbortSignal.any([controller.signal,AbortSignal.timeout(240000)]))}
+        finally{jobs.delete(root)}
+      }
+      ensure(route==='gitPreview'?!b.confirmed:b.confirmed===true,'Bevestig de Git-actie.')
+      ensure(b.action!=='commit','Gebruik het commitoverzicht.')
+      if(b.action==='push'&&route==='gitApply'){
+        const preview=await change(doc,{...b,confirmed:false})
+        ensure(preview.proof===b.proof,'Controleer eerst het voorbeeld.')
+        return synchronize(doc,{token:b.token,confirmed:true},storage)
+      }
+      const pending=storage.pendingStash(root)
+      if(b.action==='restoreStash'){
+        ensure(pending&&pending.oid===b.oid,'Controleer de stash opnieuw.')
+        const state=await overview(doc)
+        ensure(state.token===b.token&&!state.operation&&!state.dirty&&pending.branch===state.branch,'Kies de oorspronkelijke, schone werkmap.')
+        if(route==='gitPreview')return {args:['stash','apply','--index',pending.oid],proof:pending.oid}
+        ensure(b.proof===pending.oid,'Controleer de stash opnieuw.')
+        await restoreStash(doc,pending,storage)
+        return {}
+      }
+      const result=await change(doc,b)
+      if(route==='gitApply'&&pending&&!result.error&&['continue','abort'].includes(b.action)){
+        const after=await overview(doc)
+        if(!after.operation&&!after.dirty&&after.branch===pending.branch){
+          try{await restoreStash(doc,pending,storage)}catch(e){result.error=e.message}
+        }
+      }
+      return result
     }
     if(route==='selection')return expose(doc)
     if(route==='check'){
@@ -210,7 +299,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
     if(route==='link'){
       const item=choices.get(listKey)?.get(b.session)
       ensure(b.session===''||sessionId.test(b.session)&&item,'Kies een beschikbare sessie uit de lijst.')
-      ensure(!item?.busy,'Deze sessie is nog bezig. Vernieuw zodra de agent klaar is.')
+      ensure(b.allowBusy===true||!item?.busy,'Deze sessie is nog bezig. Vernieuw zodra de agent klaar is.')
       ensure(!item?.external||b.confirmExternal===true,'Bevestig eerst dat je dit gesprek uit een ander project wilt koppelen.')
       if(item){
         // A conversation can be archived while the picker is open. Only ask
@@ -221,7 +310,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
           if(choices.get(listKey)?.get(b.session)===item)choices.get(listKey).delete(b.session)
           throw Object.assign(Error('Dit gesprek is gearchiveerd, verplaatst of niet meer beschikbaar. Kies een ander gesprek.'),{code:'SESSION_UNAVAILABLE'})
         }
-        ensure(!live.busy,'Deze sessie is nog bezig. Vernieuw zodra de agent klaar is.')
+        ensure(b.allowBusy===true||!live.busy,'Deze sessie is nog bezig. Vernieuw zodra de agent klaar is.')
         selection.remember(doc,b.provider,rows.find(r=>r.id===item.id))
         ensure(cache.get(key)===doc&&!jobs.has(root),'De review is veranderd. Kies opnieuw een sessie.')
       }
@@ -267,6 +356,12 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
           await fresh(doc)
         }
         if(b.reviewToken&&await selection.changed(doc,b))await selection.select(doc,b,true)
+        const stage=b.stage===true&&!doc.pull
+        if(stage){
+          const local=doc.base===':index'||doc.base==='HEAD'||doc.anchor===doc.head?doc:await collect(root,'HEAD')
+          const selected=ids.filter(id=>b.undo||!review.approved.includes(id))
+          if(selected.length)await stageDecision(local,storage,state,selected,b.undo)
+        }
         approve(doc,state,ids,b.undo)
         const byId=new Map(chosen.map(h=>[h.id,h]))
         for(const id of ids){
@@ -275,6 +370,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
         }
         storage.put(doc,state)
         if(!b.undo)capture(storage,doc,'approved','Goedgekeurd · '+group.title,{ids})
+        if(stage&&(base===':index'||doc.files.some(f=>['?','A'].includes(f.status)&&f.hunks.some(h=>ids.includes(h.id)))))return expose(await load(root,base))
         return expose(doc)
       }
       ensure(['codex','claude'].includes(b.provider),'Kies een agent.')
@@ -315,6 +411,14 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
         ensure(!visual||b.hunk===undefined,'Kies een leesbaar blok uit dit onderdeel.')
         const parts=b.hunk===undefined?chosen:chosen.filter(h=>h.id===b.hunk)
         ensure(parts.length&&parts.every(h=>!h.omitted),'Kies een leesbaar blok uit dit onderdeel.')
+        if(b.line){
+          const q=String(b.question||'').trim()
+          ensure(q&&q.length<=8000&&b.hunk&&parts.length===1&&!visual,'Kies een regel en schrijf een vraag.')
+          const {answer}=await invoke(b.provider,root,{analysis:true,edit:false,prompt:linePrompt(parts[0],b.line,q,b.language)},signal)
+          await fresh(doc)
+          ensure(!signal.aborted,'Uitleg gestopt.')
+          return {answer:answer.slice(0,30000)}
+        }
         const context=await inspectImpact(doc,parts).catch(()=>null)
         ensure(!signal.aborted,'Uitleg gestopt.')
         const result=await invoke(b.provider,root,{analysis:true,edit:false,
@@ -344,10 +448,27 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       ensure(standalone||context.length,'Kies het diffblok opnieuw.')
       const point=capture(storage,doc,'before','Vóór opdracht · '+q)
       let result
+      const session=state.sessions[b.provider],sessionDir=state.sessionDirs?.[b.provider]
+      const active={id:b.chatId,ready:Promise.withResolvers(),extra:[],edit,language:b.language}
+      if(b.provider==='codex'&&b.chatId)steering.set(root,active)
+      const onSteer=fn=>active.ready.resolve(fn)
       try{
-        result=await invoke(b.provider,root,{session:state.sessions[b.provider],sessionDir:state.sessionDirs?.[b.provider],
-          edit,prompt:promptFor(context,q,edit,b.language),onDelta},signal)
-        if(state.sessions[b.provider])ensure(result.session===state.sessions[b.provider],'De agent antwoordde in een andere sessie.')
+        try{
+          result=await invoke(b.provider,root,{session,sessionDir,edit,prompt:promptFor(context,q,edit,b.language),onDelta,onSteer},signal)
+          if(session)ensure(result.session===session,'De agent antwoordde in een andere sessie.')
+        }catch(error){
+          // Never replay edits or append to another client's active turn.
+          if(edit||!session||error.code!=='SESSION_BUSY'||signal.aborted)throw error
+          const page=await invoke(b.provider,root,{session,sessionDir,history:true},signal).catch(err=>{
+            if(err.code!=='SESSION_BUSY')throw err
+            return {messages:[]}
+          })
+          const recent=page.messages.slice(-12).map(m=>[m.role,m.text.slice(-1800)])
+          const local=state.messages.filter(m=>m.local&&m.session===session&&m.provider===b.provider).slice(-5).map(m=>[[m.question,...(m.extra||[])].join('\n').slice(-3000),m.answer.slice(-3000)])
+          const prompt=promptFor(context,'Gebruik deze eerdere berichten uitsluitend als context. Je antwoord blijft in Trace.\n'+JSON.stringify({recent,local})+'\nVraag: '+q,false,b.language)
+          const reply=await invoke(b.provider,root,{analysis:true,edit:false,prompt,onDelta,onSteer},signal)
+          result={answer:reply.answer,session,local:true}
+        }
       }catch(error){
         // A stopped agent can already have written files, even without a reply.
         if(edit){
@@ -357,8 +478,11 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
           }
         }
         throw error
+      }finally{
+        active.ready.resolve(null)
+        steering.delete(root)
       }
-      const msg={time:Date.now(),id:standalone?undefined:group.id,paths:[...new Set(context.map(h=>h.path))].slice(0,12),
+      const msg={time:Date.now(),local:result.local,extra:active.extra,id:standalone?undefined:group.id,paths:[...new Set(context.map(h=>h.path))].slice(0,12),
         title:standalone?'Zonder diff':group.title,provider:b.provider,question:q,turnId:result.turnId,assistantId:result.assistantId,
         contextIds:context.map(h=>h.id),
         answer:result.answer.slice(0,30000),edit,session:result.session}
@@ -381,7 +505,7 @@ function review(storage,invoke,login,changes,anyBusy,cacheLimit,pulls){
       return expose(after)
     }finally{if(!background)jobs.delete(root);if(lock)storage.release(lock)}
   }
-  const updates=new Set(['link','toggle','approve','chat','plan','explain','quality','assessment','second','note','resolve','perform'])
+  const updates=new Set(['commitApply','gitSync','gitFetch','gitApply','gitConflict','link','toggle','approve','chat','plan','explain','quality','assessment','second','note','resolve','perform'])
   async function serialized(route,b,onDelta){
     if(!updates.has(route)||!b?.root)return api(route,b,onDelta)
     if(b.provider==='claude'&&['chat','plan','explain','second','assessment'].includes(route)){

@@ -403,7 +403,7 @@ internal sealed class ReviewWindow : Form
                 return;
             }
             if (endpoint is "chat" or "plan" or "explain" or "quality" or "second" or "assessment") running.Add(requestId);
-            if (endpoint == "perform") applying.Add(requestId);
+            if (endpoint is "perform" or "gitApply" or "gitSync" or "commitApply" or "approve") applying.Add(requestId);
             var json = JsonSerializer.Serialize(request);
             await writeLock.WaitAsync();
             try { await engine.StandardInput.WriteLineAsync(json); }

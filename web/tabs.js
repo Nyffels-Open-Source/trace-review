@@ -1,7 +1,7 @@
 import {tr} from './i18n.js'
 // Each review starts numbering its own RPC calls at 1. Only the workspace
 // talks to WebView2, so both calls and streaming replies need a window-wide ID.
-const jobs=new Set(['chat','explain','quality','plan','assessment','second','perform','claudeLogin'])
+const jobs=new Set(['chat','explain','quality','plan','assessment','second','perform','gitApply','gitSync','commitApply','gitConflict','claudeLogin'])
 const saves=new Set([...jobs,'link','approve','toggle','note','resolve'])
 export function createRouter(post,changed){
   const pending=new Map()

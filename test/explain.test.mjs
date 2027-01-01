@@ -149,6 +149,9 @@ test('rendering separates scope, provider, session and revision, with no executa
     const rows=codeRenderer(escape,split).changes({oldStart:20,newStart:10,lines:['-old','+next']},notes.inline('one'))
     assert.match(rows,/Voorheen · Regel 20.*Vervallen.*old/s)
     assert.match(rows,/Nu · Regels 10–15.*&lt;script>loop.*next/s)
+    assert.match(rows,/askLine:new:10:15 Doorvragen/)
+    assert.match(rows,/data-line="old:20"/)
+    assert.match(rows,/data-line="new:10"/)
     assert.doesNotMatch(rows,/<script>/)
   }
   for(const s of ['Wat verandert er?','Wat is de impact?','Waar moet je op letten?','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen','acceptExplanation:one Goedkeuren'])assert.ok(html.includes(s),s)

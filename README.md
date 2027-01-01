@@ -50,11 +50,21 @@ Trace starts in Dutch. Use the **NL** menu in the toolbar to switch to **English
 1. **Open a trusted Git repository** with `Ctrl+O`. Choose **HEAD** for staged and unstaged changes together, **Index** for unstaged changes, or a branch or tag to compare from the common ancestor. Local reviews include untracked files that Git hasn’t ignored.
 2. **Choose a route through the diff.** Browse **Folders**, switch to **Functional changes**, or choose **Overview → Start review** for a guided pass. Your progress follows the code across these views.
 3. **Inspect a block.** For modified files, switch between the entire file and just the changes, stacked or side by side. Added and deleted files appear in a single column, in green and red respectively. A green plus marks new files in the tree. Use **Impact** to follow references. Leave a line comment if something needs work. An unresolved comment blocks approval of that selection.
-4. **Approve only what you checked.** Approve one block or the current item. When the code changes, Trace can reopen affected blocks, including ones whose callers changed. Staging and reverting are separate, confirmed actions.
+4. **Approve only what you checked.** Approve one block or the current item. When the code changes, Trace can reopen affected blocks, including ones whose callers changed. Approving a local change stages the reviewed lines. Reopening it removes only staging recorded by Trace. Pull request approvals stay local.
 
 Use `Ctrl+T` for another review and `Ctrl+Tab` to switch. Two tabs on the same working tree, branch and base share review progress. Each keeps its own conversation and selection. Local reviews refresh automatically. A stale approval or edit request needs a fresh decision.
 
 [See the review overview](docs/reviewoverzicht.png) · [See an inline explanation](docs/mappen-en-uitleg.png)
+
+## Branches and worktrees
+
+Click the branch name to switch a clean checkout, open an existing worktree in another tab or create a sibling worktree on a new branch from HEAD. Point each coding agent at its own worktree. Changing the comparison base only changes the review.
+
+**History and graph** shows commit parents, dates, authors and refs. Click **Commit** below **Group with AI** to inspect staged diffs. Files staged outside Trace or requiring another review start unchecked. Excluded files stay staged. If available, the selected coding agent receives the selected staged diff and recent commit subjects to suggest an editable message. You can also write it yourself.
+
+**Commit & Push** saves the local commit first. **Sync** and **Push** fetch before updating the branch. A clean branch that is only behind fast-forwards. Divergent histories require confirmation before rebasing. If local changes would interfere, pause coding agents before consenting to a temporary stash. A failed push retains the commit. The branch menu offers an optional five-minute fetch for the active project. Before a commit, pull, merge or rebase, Trace saves the previous HEAD when available. Create a recovery branch with `git branch recovery <ref>` using the displayed ref.
+
+For a text conflict, edit the file yourself or request an AI suggestion. This sends the file to the selected agent for a read-only proposal. Check the result, save and stage, then continue or abort. Handle binary, sensitive or oversized files externally. Pull request reviews stay read-only.
 
 ## Screenshots and diagrams
 
@@ -72,7 +82,7 @@ Install and sign in to the local **Codex** or **Claude Code** CLI. Restart Trace
 
 - **Ask** requests a read-only response. **Edit** asks for confirmation before allowing changes to the working tree. A selected block provides context. An edit may affect other files.
 - **This session** and **Last task** filter the diff using available edit history. A filename alone cannot establish authorship. Check **Uncertain attribution** for mixed or incomplete evidence, then **All changes** before you finish.
-- **Review history** keeps local review notes and answers separate from the linked conversation. Linking a session sends no message. Explanations, diagrams, AI grouping, task checks and second reviews use independent, temporary read-only sessions in Codex and Claude Code. Continue reviewing while they run and stop individual requests under **AI tasks**. Direct chat and edits still use the chosen conversation.
+- **Review history** keeps local review notes and answers separate from the linked conversation. Linking a session sends no message. Explanations, diagrams, AI grouping, task checks and second reviews use independent, temporary read-only sessions in Codex and Claude Code. Continue reviewing while they run and stop individual requests under **AI tasks**. Click a diff line or choose **Ask a follow-up** in an inline explanation for a separate, read-only exchange about that line. The popup retains recent replies in this tab for the same review. Use **Steer** during a Codex task started here. When another client owns the linked session, read-only questions use a temporary conversation with recent context and are marked **Only in Trace**. Edits are never automatically retried.
 
 ## Pull requests
 

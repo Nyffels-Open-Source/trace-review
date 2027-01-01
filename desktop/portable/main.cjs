@@ -82,7 +82,7 @@ async function start(){
         value=await preview(endpoint,data,win)
       }else{
         if(['chat','plan','explain','quality','second','assessment'].includes(endpoint))running.add(requestId)
-        if(endpoint==='perform')applying.add(requestId)
+        if(['perform','gitApply','gitSync','commitApply','approve'].includes(endpoint))applying.add(requestId)
         engine.stdin.write(JSON.stringify(request)+'\n')
         return
       }

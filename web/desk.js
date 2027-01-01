@@ -3,7 +3,7 @@ const time=ms=>new Intl.DateTimeFormat(locale(),{day:'numeric',month:'short',hou
 const labels={met:'Gevonden',partial:'Gedeeltelijk',missing:'Ontbreekt',unclear:'Onzeker',extra:'Buiten opdracht',high:'Hoog',medium:'Middel',low:'Laag',
   pass:'Geslaagd',fail:'Mislukt',unavailable:'Niet uitvoerbaar',timeout:'Tijd verstreken',stopped:'Gestopt',
   new:'Nieuwe fout',fixed:'Controle hersteld',both:'Beide versies falen',stable:'Beide versies slagen',unknown:'Geen sluitende vergelijking'}
-const pages=[['home','layout-dashboard','Overzicht'],['assessment','list-checks','Opdracht'],['second','scan-search','Tweede review'],['notes','messages-square','Opmerkingen'],['timeline','history','Tijdlijn'],['quality','flask-conical','Controles'],['git','git-pull-request','Git-acties']]
+const pages=[['home','layout-dashboard','Overzicht'],['assessment','list-checks','Opdracht'],['second','scan-search','Tweede review'],['notes','messages-square','Opmerkingen'],['timeline','history','Tijdlijn'],['quality','flask-conical','Controles'],['git','undo-2','Herstelpunten']]
 const lineName=h=>h.path+' · '+(h.newStart||h.oldStart||1)
 const valid=(record,doc)=>record?.revision===doc.revision&&!record.drift&&(record!==doc.assessment||record.goal===doc.goal)
 const $=q=>document.querySelector(q)
@@ -42,7 +42,7 @@ export function reviewSummary(doc){
   return {done,open:open.length,risks,openNotes,order:doc.order.filter(i=>!doc.groups[i].done&&!doc.groups[i].blocked)}
 }
 
-export function createDesk({get,api,btn,icon,esc,dialog,close,run,go,ask,notify,sessionQuestions,begin}){
+export function createDesk({get,api,btn,icon,esc,message=esc,dialog,close,run,go,ask,notify,sessionQuestions,begin}){
   let tasks=[],op,questions=[],target=''
   const button=(action,label,cls='outline',disabled=false)=>btn('desk:'+action,label,cls,'',disabled)
   const chip=(text,cls='')=>`<span class="desk-chip ${cls}">${esc(text)}</span>`
@@ -91,7 +91,7 @@ export function createDesk({get,api,btn,icon,esc,dialog,close,run,go,ask,notify,
       ${result.goal?`<small>${tr('Beoordeeld voor ')}`+esc(result.goal)+'</small>':''}
       ${result.clipped||result.skipped?'<p>'+result.clipped+tr(' blokken ingekort · ')+result.skipped+`${tr(' overgeslagen')}</p>`:''}
       ${result.items.map((item,i)=>`<article class="desk-card">${chip(tr(labels[item.status]),['high','missing'].includes(item.status)?'bad':item.status==='met'?'ok':'warn')}<b>${esc(item.title)}</b>
-        <p>${esc(item.detail)}</p><div class="desk-tools">${links(doc,item.ids)}${item.ids.length&&valid(result,doc)&&item.status!=='met'?button('finding:'+key+':'+i,tr('Opvolgen'),'smallbtn'):''}</div></article>`).join('')||empty(tr('Geen onderbouwde bevindingen ontvangen.'))}
+        ${message(item.detail)}<div class="desk-tools">${links(doc,item.ids)}${item.ids.length&&valid(result,doc)&&item.status!=='met'?button('finding:'+key+':'+i,tr('Opvolgen'),'smallbtn'):''}</div></article>`).join('')||empty(tr('Geen onderbouwde bevindingen ontvangen.'))}
       <small>${tr('AI-beoordeling · controleer de verwijzingen. Een positieve beoordeling keurt geen code goed.')}</small>`:''}`
   }
   function noteEditor(doc,hunk,initial=''){
@@ -166,14 +166,13 @@ export function createDesk({get,api,btn,icon,esc,dialog,close,run,go,ask,notify,
       ${result(tr('Werkmap'),c.after)}${result(tr('Basis'),c.before)}</article>`).join('')||empty(tr('Nog geen controle uitgevoerd.'))}`
   }
   function git(doc,group){
-    return `<h2>${tr('Git-acties')}</h2><p>${tr('Goedkeuren is een lokale reviewbeslissing. Stagen past alleen de Git-index aan. Je krijgt vóór elke actie een diff en een herstelpunt.')}</p>
-      ${button('preview:stage',icon('plus')+tr('Goedgekeurde blokken stagen (')+doc.approved.length+')','primary',!doc.approved.length)}
+    return `<h2>${tr('Herstelpunten')}</h2><p>${tr('Goedgekeurde lokale blokken worden meteen gestaged.')}</p>
       <h3>${esc(group?.title||tr('Geen selectie'))}</h3>
       ${group&&!group.blocked?`<p>${tr('Terugdraaien wijzigt de werkmap. Controleer ook de onderdelen die van deze code afhangen.')}</p>
       ${button('preview:revert',icon('undo-2')+tr('Onderdeel terugdraaien'))}
       ${get().hunks.map(h=>row('preview:revert:'+h.id,lineName(h),tr('Blok terugdraaien'))).join('')}`:''}
       <h3>${tr('Herstelpunten')}</h3>${doc.timeline.filter(t=>t.kind==='backup').map(t=>row('preview:restore:'+t.id,timelineLabel(t),time(t.time))).join('')||empty(tr('Nog geen Git-acties uitgevoerd.'))}
-      <small>${tr('Bij afwijkende staging, conflicten, hernoemingen en bijzondere bestanden kan handmatig ingrijpen nodig zijn. Trace commit en pusht niets.')}</small>`
+      <button type="button" class="outline" data-act="git:home">${tr('Branches en worktrees')}</button>`
   }
   function diff(data,confirm=false){
     return `<h2>${esc(tr(data.label)||tr('Tussenversies vergelijken'))}</h2>
