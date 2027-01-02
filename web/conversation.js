@@ -36,7 +36,7 @@ export function conversationLinks(doc,provider,row,session){
       exact=true
     }
     if(!exact&&reported.has(file.path)&&file.hunks[0]){
-      links.push({id:file.hunks[0].id,path:file.path,kind:tr('Huidige diff')})
+      links.push({file:doc.files.indexOf(file),path:file.path,kind:tr('Bestand genoemd')})
     }
   }
   return {links,review}
@@ -80,8 +80,14 @@ export function renderConversation(state,doc,provider,session,{name,icon,esc,btn
     }
     const body=user?'<div class="bubble">'+esc(text)+'</div>':
       '<div class="response"><div>'+message(text)+'</div></div>'
-    const jump=links.map(link=>btn('conversationDiff:'+link.id,icon('file-diff')+
-      '<span>'+link.kind+' · '+esc(link.path)+(link.line?' · '+link.line:'')+'</span>','conversation-jump')).join('')
+    const sources=links.map(link=>{
+      const action=link.id?'conversationDiff:'+link.id:'conversationFile:'+link.file
+      const label=link.kind+' · '+link.path+(link.line?' · '+link.line:'')
+      const leaf=link.path.split('/').pop()
+      const short=links.some(other=>other.path!==link.path&&other.path.endsWith('/'+leaf))?link.path:leaf
+      return btn(action,icon(link.id?'file-diff':'file')+'<span>'+esc(short)+(link.line?' · '+link.line:'')+'<small>'+link.kind+'</small></span>','conversation-jump',label)
+    }).join('')
+    const jump=links.length>1?'<details class="chat-sources"><summary>'+tr('Verwijzingen ({n})',{n:links.length})+'</summary>'+sources+'</details>':sources
     html+='<article data-message="'+esc(row.key)+'" class="transcript-row '+(user?'mine':'theirs')+'">'+
       '<div class="byline"><b>'+(user?tr('Jij'):name(provider))+'</b><time>'+esc(when)+'</time></div>'+body+jump+'</article>'
   }

@@ -36,8 +36,7 @@ export function commitPanel({context,api,run,modal,dialog,esc,icon,btn,notice,re
   function queueButton(doc){
     if(doc.pull)return ''
     const count=valid(doc)?current.staged.length:0
-    const totals=count?'<span class="commit-totals">+'+current.additions+'  −'+current.deletions+'</span>':''
-    return button('open',icon('git-commit-horizontal')+tr('Committen')+(count?' ('+count+')':'')+totals,'primary commit-open',!count||!!current?.operation||!!current?.conflicts?.length)
+    return button('open',icon('git-commit-horizontal')+tr('Bekijk commit')+'<span class="commit-stage">'+(count===1?tr('1 bestand gestaged'):tr('{n} bestanden gestaged',{n:count}))+'</span>','outline commit-open',!count||!!current?.operation||!!current?.conflicts?.length)
   }
   async function refresh(fetch=false){
     const {doc}=context()
@@ -60,7 +59,7 @@ export function commitPanel({context,api,run,modal,dialog,esc,icon,btn,notice,re
     const paths=new Set(picked())
     const files=staged.files.filter(f=>paths.has(f.path))
     const total=key=>files.reduce((n,f)=>n+f[key],0)
-    get('count').textContent=tr('{n} van {total} geselecteerd',{n:paths.size,total:staged.files.length})+'   +'+total('add')+'  −'+total('del')
+    get('count').textContent=tr('{n} van {total} bestanden geselecteerd',{n:paths.size,total:staged.files.length})+'   +'+total('add')+'  −'+total('del')
     const outside=new Set([...staged.remaining,...staged.files.filter(f=>!paths.has(f.path)).map(f=>f.path)]).size
     get('outside').textContent=!outside?'':outside===1?tr('1 bestand buiten deze commit'):tr('{n} bestanden buiten deze commit',{n:outside})
     for(const group of modal.querySelectorAll('.commit-group')){
@@ -178,8 +177,8 @@ export function commitPanel({context,api,run,modal,dialog,esc,icon,btn,notice,re
       <textarea id="commit-body" maxlength="3500" rows="3"></textarea>
       <h3>${tr('Klaar voor commit')}</h3>${listFiles(files)||tr('Geen wijzigingen')}
       <p id="commit-outside"></p></div>
-      <div class="git-row commit-actions">${close()}<span class="spacer"></span>${button('save','Commit','outline commit-confirm')}
-      ${branch&&remote?button('push','Commit &amp; Push','primary commit-confirm'):''}</div>`)
+      <div class="git-row commit-actions">${close()}<span class="spacer"></span>${branch&&remote?button('push','Commit &amp; Push','outline commit-confirm'):''}
+      ${button('save',tr('Lokaal committen'),'primary commit-confirm')}</div>`)
     get('title').oninput=get('body').oninput=event=>{
       if(event.target===get('title'))staged.titleEdited=true
       if(event.target===get('body'))staged.bodyEdited=true

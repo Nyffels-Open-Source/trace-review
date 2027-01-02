@@ -161,3 +161,18 @@ dialog:has(.commit-loading) #validation:not(:empty){inset:60px 0 0;display:grid;
 .stage-hint{display:block;color:var(--dim);font-size:11.5px;line-height:1.35;margin:0 0 9px}
 .commit-totals{margin-left:auto;font:11px var(--mono);white-space:pre}
 .commit-file details summary{padding:0 0 0 2px}
+
+.queue-bottom .commit-open{justify-content:space-between;font-size:13px;padding:10px 11px;color:var(--accent);background:var(--paper)}
+.queue-bottom .commit-stage{margin-left:auto;text-align:right;font-size:12px;font-weight:480;color:var(--dim)}
+.desk-metrics{border:0;background:transparent;padding:12px 0;margin:14px 0;border-block:1px solid var(--line);border-radius:0}
+.desk-metrics b{font-size:16px}
+.desk-intro .row,.commit-panel .commit-actions{flex-wrap:wrap}
+.desk-intro{flex-wrap:wrap}
+.desk-row.risk:has(.risk-dot.bad){background:var(--pink)}
+.desk-row.risk:has(.risk-dot.bad):hover{background:var(--minus)}
+.queue-bottom .commit-open{flex-wrap:wrap;justify-content:center;row-gap:2px;container-type:normal}
+#queue{container:queue / inline-size}
+@container queue (max-width:284px){
+ .queue-bottom .commit-open .commit-stage{flex-basis:100%;text-align:center}
+ .queue-top .queue-mode button{font-size:12px}
+}

@@ -154,7 +154,8 @@ test('rendering separates scope, provider, session and revision, with no executa
     assert.match(rows,/data-line="new:10"/)
     assert.doesNotMatch(rows,/<script>/)
   }
-  for(const s of ['Wat verandert er?','Wat is de impact?','Waar moet je op letten?','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen','acceptExplanation:one Blok goedkeuren'])assert.ok(html.includes(s),s)
+  for(const s of ['Onderbouwing en controle','Drempel 50.','askExplanation:one Doorvragen','editExplanation:one Aanpassing vragen'])assert.ok(html.includes(s),s)
+  assert.doesNotMatch(html,/acceptExplanation/)
   assert.equal(notes.body('all'),'')
   assert.equal(notes.body('two'),'')
   doc.approved=['one']
@@ -280,7 +281,16 @@ test('split interfaces match unique files and preserve field changes',()=>{
   const target={hunk:'forms.ts'}
   const result=splitAnswer(splitFor({files},target))
   assert.deepEqual(result.sections.map(s=>s.from),[1,5])
+  const nested=[files[0],file('types/a.ts','A',a),file('types/b.ts','A',b)]
+  assert.equal(splitFor({files:nested},target)[0].target.file,'types/a.ts')
+  assert.equal(splitFor({files:[...nested,file('else/b.ts','A',b)]},target),undefined)
+  assert.equal(splitFor({files:[{...files[0],layout:['partial']},...files.slice(1)]},target),undefined)
   assert.match(result.evidence,/value: number \| null → string/)
   assert.equal(splitFor({files:files.slice(0,2)},target),undefined)
   assert.equal(splitFor({files:[...files,files[1]]},target),undefined)
+})
+test('a short explanation does not need speculative fields',()=>{
+  assert.deepEqual(readExplanation('{"after":"Alleen positieve bedragen.","possible":""}'),{after:'Alleen positieve bedragen.'})
+  assert.throws(()=>readExplanation('{"after":" ","possible":"Risk"}'))
+  assert.throws(()=>readExplanation('{"after":"Ok","check":true}'))
 })

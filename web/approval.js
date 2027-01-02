@@ -33,7 +33,7 @@ export async function withApprovalFeedback(review,hunk,undo,submit,file=false){
   try{
     for(const button of controls){
       const action=button.dataset.act
-      const selected=file?action==='approveFile':action==='approve'||action==='acceptExplanation:'+(hunk||'all')||action==='hunk:'+hunk
+      const selected=file?action==='approveFile':!hunk&&action==='approve'||action==='acceptExplanation:'+(hunk||'all')||action==='hunk:'+hunk
       const disabled=button.disabled
       saved.push(()=>{button.disabled=disabled})
       button.disabled=true
@@ -56,7 +56,7 @@ export async function withApprovalFeedback(review,hunk,undo,submit,file=false){
         button.setAttribute('aria-busy',String(phase==='pending'))
         button.setAttribute('aria-label',text)
         button.setAttribute('title',text)
-        button.textContent=text
+        button.textContent=button.classList?.contains('icon')?'':text
       }
       labels.push(update)
       update('pending',pending)

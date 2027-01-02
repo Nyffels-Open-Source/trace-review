@@ -75,7 +75,7 @@ function markChanges(sheet){
 }
 
 export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanations,onFile,onApproval=()=>{}}){
-  let full=localStorage.codeExtent!=='changes'
+  let full=localStorage.codeExtent!=='changes',temporaryFull=false
   let split=localStorage.codeLayout==='split'
   let onlyOpen=false,active='',cache,expanded=false,current,prefer=''
   const screenClass='code-expanded'
@@ -104,6 +104,7 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     return expanded?icon('minimize')+`<span>${tr('Verkleinen')}</span>`:icon('maximize')+`<span>${tr('Schermvullend')}</span>`
   }
   function reset(path=''){
+    if(temporaryFull){full=localStorage.codeExtent!=='changes';temporaryFull=false}
     active=''
     prefer=path
     onlyOpen=false
@@ -121,8 +122,8 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
   const columns=doc=>split?`<div class="code-columns"><b>${tr('Voor · ')}${doc.pull?doc.pull.anchor.slice(0,8):esc(doc.base===':index'?'Index':doc.base)}</b><b>${doc.pull?'PR #'+doc.pull.number+' · '+doc.pull.head.slice(0,8):tr('Na · Werkmap')}</b></div>`:''
   function block(h,doc,g,render,whole=full){
     const mine=g.ids.includes(h.id),done=doc.approved.includes(h.id)
-    const actions=(mine?btn('desk:note:'+h.id,icon('message-square-plus'),'icon smallbtn',tr('Opmerking op regel of blok'))+btn('scope:'+h.id,icon('message-square-text')+tr('Bespreek blok'),'smallbtn'):'')+
-      btn('hunk:'+h.id,icon(done?'undo-2':'check')+(done?tr('Blok heropenen'):tr('Blok goedkeuren')),'smallbtn')
+    const actions=(mine?btn('desk:note:'+h.id,icon('message-square-plus'),'icon smallbtn',tr('Opmerking op regel of blok'))+btn('scope:'+h.id,icon('message-square-text'),'icon smallbtn',tr('Bespreek blok')):'')+
+      (mine&&g.ids.length===1&&!done?btn('hunk:'+h.id,icon('check'),'icon smallbtn block-check',tr('Blok goedkeuren')):btn('hunk:'+h.id,icon(done?'undo-2':'check')+(done?tr('Blok heropenen'):tr('Blok goedkeuren')),'smallbtn'))
     const owner=mine?'':esc(groupTitle(doc.groups.find(other=>other.ids.includes(h.id))))
     const blocks=doc.files.find(f=>f.hunks.includes(h)).hunks
     const position=tr('Blok ')+(blocks.indexOf(h)+1)+tr(' van ')+blocks.length
@@ -211,14 +212,16 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     const selection=files.length>1?`<select aria-label="${tr('Bestand kiezen')}" id="code-file">${files.map((f,i)=>`<option value="${i}" ${file===f?'selected':''}>${optionTitle(f)}</option>`).join('')}</select>`:`<b>${fileLabel(file||files[0],esc)}</b>`
     const nav=list.length>1?`<div class="code-step">${btn('code:prev',icon('chevron-up'),'icon',tr('Vorig blok'))}<span>${index+1} / ${list.length}</span>${btn('code:next',icon('chevron-down'),'icon',tr('Volgend blok'))}</div>`:''
     const filter=whole?'':pressed('filter',icon('list-filter')+tr('Alleen open'),onlyOpen)
-    const filebar=whole?`<div class="filename">${icon('file-code-2')}${selection}${tally(file.additions,file.deletions)}</div>${single?'':columns(doc)}`:''
+    const view=single?'':`<details class="view-options"><summary>${icon('sliders-horizontal')}${tr('Weergave')}${icon('chevron-down')}</summary>
+      <div>${toggle(tr('Inhoud'),pressed('changes',tr('Wijzigingen'),!full),pressed('full',tr('Heel bestand'),full))}
+      ${toggle(tr('Vergelijking'),pressed('unified',icon('rows-2')+tr('Onder elkaar'),!split),pressed('split',icon('columns-2')+tr('Naast elkaar'),split))}
+      ${filter}</div></details>`
     el.innerHTML=`<div class="code-tools">
-      <div class="code-settings">
-      ${single?'':toggle(tr('Inhoud'),pressed('changes',tr('Wijzigingen'),!full),pressed('full',tr('Heel bestand'),full))}
-      ${single?'':toggle(tr('Vergelijking'),pressed('unified',icon('rows-2')+tr('Onder elkaar'),!split),pressed('split',icon('columns-2')+tr('Naast elkaar'),split))}
-      ${filter}${explanations.button()}<span class="spacer"></span>${nav}
+      <div class="code-settings ${whole?'filename':''}">
+      ${whole?icon('file-code-2')+selection+tally(file.additions,file.deletions):'<b>'+tr('Wijzigingen')+'</b>'}
+      ${g.ids.length>1?explanations.button():''}${nav}${view}
       <button type="button" data-act="code:screen" title="${tr('Schermvullend wisselen (F11)')}" aria-pressed="${expanded}">${screenText()}</button>
-      </div>${filebar}</div>${explanations.slot()}
+      </div>${whole&&!single?columns(doc):''}</div>${explanations.slot()}
       <div class="code-sheet ${single?'one-sided':split?'split':''}"></div>`
     const slot=el.querySelector('.code-sheet')
     if(single){
@@ -273,6 +276,7 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     if(key==='screen')return screen(!expanded)
     if(key==='full'||key==='changes'){
       full=key==='full'
+      temporaryFull=false
       localStorage.codeExtent=key
     }else if(key==='unified'||key==='split'){
       split=key==='split'
@@ -284,6 +288,10 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     }
     else if(key==='prev'||key==='next')active=list[(index+(key==='next'?1:-1)+list.length)%list.length].id
     show(el,doc,g,true)
+    if(['changes','full','unified','split','filter'].includes(key)){
+      el.querySelector('.view-options summary')?.focus({preventScroll:true})
+      return
+    }
     el.querySelector(key==='file'?'#code-file':'[data-act="code:'+key+'"]')?.focus({preventScroll:true})
   }
   function leave(){
@@ -292,6 +300,12 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     removeMarks=undefined
     current=null
     screen(false)
+  }
+  function showFile(){
+    if(!current?.el.isConnected||full)return
+    temporaryFull=true
+    full=true
+    show(current.el,current.doc,current.g)
   }
   function jump(id){
     if(!current?.el.isConnected||!current.g.ids.includes(id))return
@@ -304,5 +318,5 @@ export function createCodeView({api,esc,icon,iconize,btn,tally,report,explanatio
     removeMarks()
     removeMarks=markChanges(current.el.querySelector('.code-sheet'))
   }
-  return {refreshMarks,show,action,reset,leave,screen,restoreScroll,jump,get active(){return active},get expanded(){return expanded}}
+  return {refreshMarks,show,showFile,action,reset,leave,screen,restoreScroll,jump,get active(){return active},get expanded(){return expanded}}
 }

@@ -57,20 +57,20 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
     const hide=btn('hideExplanation:'+token,icon('x'),'icon',tr('Uitleg sluiten'))
     if(note.error)return `<div class="explain-failure" role="alert"><span>${esc(note.error)}</span>${note.login?btn('claudeLogin',icon('log-in')+tr('Opnieuw inloggen'),'smallbtn'):btn('explain:'+token,tr('Opnieuw proberen'),'smallbtn')}${btn('sessions',tr('Sessie kiezen'),'smallbtn')}${hide}</div>`
     const x=note.answer
-    const approve=target.done?'<span class="success">'+icon('circle-check')+`${tr('Goedgekeurd')}</span>`:
-      btn('acceptExplanation:'+token,icon('check')+(target.hunk?tr('Blok goedkeuren'):tr('Onderdeel goedkeuren')),'smallbtn accept-explanation',target.hunk?tr('Goedkeuren · alleen dit blok'):tr('Goedkeuren · dit onderdeel'))
+    const seen=new Set([x.after])
+    const detail=(value,label,cls='')=>{
+      if(!value||seen.has(value))return ''
+      seen.add(value)
+      return '<div class="why-field '+cls+'"><b>'+label+'</b> '+message(value)+'</div>'
+    }
+    const details=detail(x.before,tr('Voorheen'))+detail(x.evidence,tr('Uit de code'))+detail(x.check,tr('Controle'))
     return `<section class="explanation" aria-label="${tr('Uitleg van')} ${agent}">
       <div class="row why-header">${icon('book-open-text')}${agent} · ${target.hunk?tr('Dit blok'):tr('Hele onderdeel')}<span class="spacer"></span>${hide}</div>
-      <h4>${tr('Wat verandert er?')}</h4>
-      <div class="why-field"><b>${tr('Voorheen')}</b> ${message(x.before)}</div>
-      <div class="why-field"><b>${tr('Nu')}</b> ${message(x.after)}</div>
-      <h4>${tr('Wat is de impact?')}</h4>
-      <div class="why-field"><b>${tr('Uit de code')}</b> ${message(x.evidence)}</div>
-      <div class="why-field possible"><b>${tr('Mogelijk')}</b> ${message(x.possible)}</div>
-      <h4>${tr('Waar moet je op letten?')}</h4>
-      ${message(x.check)}
+      <div class="why-summary">${message(x.after)}</div>
+      ${detail(x.possible,tr('Mogelijk'),'possible')}
+      ${details?'<details><summary>'+tr('Onderbouwing en controle')+'</summary>'+details+'</details>':''}
       ${target.hunk&&x.incomplete?'<p class="possible"><b>'+tr('Het blok is afgekort. De uitleg kan onvolledig zijn.')+'</b></p>':''}
-      <div class="why-actions">${btn('askExplanation:'+token,icon('message-circle')+tr('Doorvragen'),'smallbtn')}${btn('editExplanation:'+token,icon('pencil-line')+tr('Aanpassing vragen'),'smallbtn')}<span class="spacer"></span>${approve}</div>
+      <div class="why-actions">${btn('askExplanation:'+token,icon('message-circle')+tr('Doorvragen'),'smallbtn')}${btn('editExplanation:'+token,icon('pencil-line')+tr('Aanpassing vragen'),'smallbtn')}</div>
     </section>`
   }
   const slot=(token='all')=>`<div class="why-slot" data-why="${esc(token)}" aria-live="polite">${body(token)}</div>`
@@ -81,7 +81,7 @@ export function createExplanations({btn,icon,esc,message,name,getContext}){
 }
 
 
-// Limit automatic explanations to complete, simple interface files in the same folder.
+// Only claim a split when every declaration has a unique, visible destination.
 function declarations(h,sign){
   const result=[]
   let current
@@ -91,7 +91,7 @@ function declarations(h,sign){
     const text=line.slice(1).trim()
     if(!text)continue
     if(!current){
-      if(sign==='+'&&/^import\s/.test(text))continue
+      if(/^import\s.*\bfrom\s+['"][^'"]+['"];?$/.test(text))continue
       const match=/^export\s+interface\s+(\w+)\s*\{$/.exec(text)
       if(!match)return []
       current={name:match[1],from:h.oldStart+i,fields:new Map()}
@@ -114,9 +114,9 @@ export function splitFor(doc,{group,hunk}){
   let index=indexes.get(doc.files)
   if(!index){
     index=new Map()
-    const targets=new Map(),sources=[]
+    const targets=new Map(),byName=new Map(),sources=[]
     for(const f of doc.files){
-      if(!f.path.endsWith('.ts')||f.hunks.length!==1||f.hunks[0].hidden)continue
+      if(f.layout||f.omitted||!f.path.endsWith('.ts')||f.hunks.length!==1||f.hunks[0].hidden)continue
       const dir=f.path.slice(0,f.path.lastIndexOf('/')+1)
       const h=f.hunks[0]
       if(f.status==='D')sources.push({dir,h})
@@ -124,12 +124,21 @@ export function splitFor(doc,{group,hunk}){
       const items=declarations(h,'+')
       if(items.length!==1)continue
       const key=dir+items[0].name
+      const name=items[0].name
+      byName.set(name,byName.has(name)?null:{...items[0],file:f.path})
       targets.set(key,targets.has(key)?null:{...items[0],file:f.path.slice(dir.length)})
     }
     for(const {dir,h} of sources){
       const items=declarations(h,'-')
       if(items.length<2||new Set(items.map(x=>x.name)).size!==items.length)continue
-      const moves=items.map(x=>({...x,target:targets.get(dir+x.name)}))
+      const moves=items.map(x=>{
+        const local=targets.get(dir+x.name)
+        if(local||local===null)return {...x,target:local}
+        const nested=byName.get(x.name)
+        if(!nested||!nested.file.startsWith(dir)||!x.fields.size||nested.fields.size!==x.fields.size)return x
+        if([...x.fields].some(([name,type])=>nested.fields.get(name)!==type))return x
+        return {...x,target:{...nested,file:nested.file.slice(dir.length)}}
+      })
       if(moves.every(x=>x.target))index.set(h.id,moves)
     }
     indexes.set(doc.files,index)
@@ -149,7 +158,7 @@ export function splitAnswer(moves){
     return {from,to,side:'old',explanation:name+' → `'+target.file+'` · '+(edits.join(', ')||tr('Velden ongewijzigd'))}
   })
   return {local:true,sections,before:tr('{n} interfaces stonden samen in één bestand.',{n:moves.length}),
-    after:tr('Elke interface staat nu in een eigen bestand in dezelfde map.'),
+    after:tr('{n} interfaces teruggevonden in afzonderlijke bestanden.',{n:moves.length}),
     evidence:changes.join(' · ')||tr('Velden ongewijzigd'),
     possible:tr('Imports via het oude bestand kunnen nog aanpassing vereisen.'),
     check:tr('Controleer de importpaden en de types op de plaatsen waar de interfaces worden gebruikt.')}

@@ -115,3 +115,40 @@ body.code-expanded #review footer .primary{padding-block:8px}
 .line-replies:not(:empty){border-bottom:1px solid var(--line);padding:8px 0}
 .line-replies [role=alert]{color:var(--red)}
 .line-question small{color:var(--dim)}
+
+.view-code{--pad:clamp(14px,1.4vw,26px)}
+.view-code .heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.view-code .heading>h1{order:-1;flex:1;margin:0}
+.view-code .heading>.row{margin-left:auto}
+.view-code .heading>.row .type{display:none}
+.view-code .heading>.row .kicker{border:0;padding:0}
+.view-code .heading>:not(.row,h1){flex-basis:100%}
+.code-tools{padding-top:12px}
+.code-tools .code-settings{display:flex;gap:8px;padding:7px 10px;overflow:visible}
+.code-tools .code-settings>b{font-size:13px;flex:1 1 125px;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+.code-settings .code-step{margin-left:auto}
+.code-settings .view-options{margin:0;position:relative;font:13px Inter,sans-serif;color:var(--ink)}
+.view-options summary{font:inherit;display:flex;align-items:center;cursor:pointer;gap:6px;padding:7px 6px;list-style:none;border-radius:4px}
+.view-options summary:hover,.view-options[open] summary{background:var(--soft)}
+.view-options>div{position:absolute;top:calc(100% + 6px);right:0;z-index:4;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--paper);box-shadow:0 7px 18px #102a2521;display:grid;gap:8px;min-width:max-content}
+.view-options .code-choice button{flex:1}
+.code-block .patch-tools{padding:3px 8px;gap:5px}
+.code-block.mine .patch-tools{background:var(--wash)}
+.code-block .patch-tools .explain-button{background:transparent}
+.patch-tools .icon.smallbtn{width:30px;height:30px}
+.patch-tools .block-check{color:var(--accent)}
+.why-slot .explanation{background:var(--paper);padding:10px 16px 8px;border-bottom:1px solid var(--line)}
+.why-summary{font-size:14px;max-width:80ch;font-weight:540;margin-block:5px}
+.explanation .why-actions{margin-top:6px;padding-top:4px;border:0}
+.why-field p,.why-summary p{margin:0}
+@container review (max-width:735px){
+ #review>footer .approval-effect{flex-basis:100%;max-width:none}
+ .code-settings .add,.code-settings .del{display:none}
+ .view-code .heading .kicker{display:none}
+}
+@container review (max-width:520px){
+ .code-tools .code-settings>b{flex-basis:85%}
+ .code-tools .view-options{position:static}
+ .view-options>div{right:10px}
+ .code-settings .code-step{margin-left:0}
+}

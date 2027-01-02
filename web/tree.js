@@ -117,6 +117,10 @@ export function renderTree(tree,{doc,selected,activeFolder,path,collapsed,icon,e
     const glyph={lock:'lock-keyhole',ok:'check',partial:'minus',changed:'rotate-cw'}[part.state]
     return `<span class="status ${part.state}" aria-hidden="true">${glyph?icon(glyph):''}</span>`
   }
+  const compactName=text=>{
+    if(text.length<=18)return esc(text)
+    return '<span class="file-stem">'+esc(text.slice(0,-12))+'</span><span class="file-end">'+esc(text.slice(-12))+'</span>'
+  }
   const lines=[]
   function visual(dir){
     const title=esc(tr('Visuals')+' · '+tr('Diagram')+' · /'+dir.path)
@@ -138,7 +142,7 @@ export function renderTree(tree,{doc,selected,activeFolder,path,collapsed,icon,e
       lines.push(`<div class="tree-file ${active?'active':''}" ${indent}>
         ${multi?`<button type="button" data-act="folder:${esc(encodeURIComponent(file.path))}" class="branch-toggle" aria-label="${tr('Onderdelen van')} ${esc(file.name)}" aria-expanded="${open}">${icon(open?'chevron-down':'chevron-right')}</button>`:'<span class="branch-gap"></span>'}
         <button type="button" data-act="file:${file.fileIndex}" class="tree-pick" aria-current="${active}" title="${tip}">
-          ${icon(addedFile(source)?'file-plus':'file-code-2')}<span><b>${fileLabel(source,esc,file.name)}</b><small>${esc(file.label)}</small></span>${mark(file)}
+          ${icon(addedFile(source)?'file-plus':'file-code-2')}<span><b>${fileLabel(source,compactName,file.name)}</b><small>${esc(file.label)}</small></span>${mark(file)}
         </button></div>`)
       if(multi&&open)for(const p of file.entries){
         const g=doc.groups[p.index],here=active&&p.index===selected

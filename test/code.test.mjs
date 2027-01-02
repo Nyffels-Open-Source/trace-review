@@ -124,7 +124,7 @@ test('file controls identify blocks from other items and withhold approval for h
   const noop=()=>''
   let scope
   const slot={},el={isConnected:true,querySelector:q=>q==='.code-sheet'?slot:null}
-  const view=createCodeView({esc:s=>s,icon:noop,iconize:noop,btn:(a,t)=>a+' '+t,tally:noop,
+  const view=createCodeView({esc:s=>s,icon:noop,iconize:noop,btn:(a,t,c,label)=>a+' '+(t||label),tally:noop,
     explanations:{button:noop,slot:noop,inline:()=>()=>''},onFile:noop,onApproval:value=>scope=value})
   const file={path:'demo.js',status:'M',hunks:['a','b'].map(id=>({id,oldStart:1,newStart:1,lines:['-old','+new']}))}
   const groups=['a','b'].map(id=>({ids:[id],paths:[file.path],title:id}))

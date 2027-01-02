@@ -39,10 +39,12 @@ export function reviewSummary(doc){
     seen.add(c.label)
     if(c.after.state!=='pass')push(c.label+' · '+tr(labels[c.after.state]),'quality','bad')
   }
+  const severity={bad:0,warn:1,info:2}
+  risks.sort((a,b)=>severity[a.level]-severity[b.level])
   return {done,open:open.length,risks,openNotes,order:doc.order.filter(i=>!doc.groups[i].done&&!doc.groups[i].blocked)}
 }
 
-export function createDesk({get,api,btn,icon,esc,message=esc,dialog,close,run,go,ask,notify,sessionQuestions,begin}){
+export function createDesk({get,api,btn,icon,esc,message=esc,dialog,close,run,go,ask,notify,sessionQuestions,begin,skipped=()=>[],resume}){
   let tasks=[],op,questions=[],target=''
   const button=(action,label,cls='outline',disabled=false)=>btn('desk:'+action,label,cls,'',disabled)
   const chip=(text,cls='')=>`<span class="desk-chip ${cls}">${esc(text)}</span>`
@@ -60,9 +62,9 @@ export function createDesk({get,api,btn,icon,esc,message=esc,dialog,close,run,go
     const s=reviewSummary(doc),added=doc.files.reduce((a,f)=>a+f.additions,0),removed=doc.files.reduce((a,f)=>a+f.deletions,0)
     const subset=doc.scope?.uncertain?tr('Niet met zekerheid toegewezen'):doc.scope?.mode==='last'?tr('Laatste opdracht'):doc.scope?.mode==='session'?tr('Deze sessie'):tr('Alle wijzigingen')
     return `<div class="desk-intro"><div><small>${esc(doc.name)} · ${esc(doc.branch)} · ${subset}</small><h2>${s.open?s.open+tr(' nog te beoordelen'):doc.groups.length?tr('Geen open codeblokken'):tr('Geen wijzigingen in de selectie')}</h2></div>
-      ${button('begin',icon('play')+tr('Start review'),'primary',!s.open)}</div>
-      <div class="desk-metrics">${[[doc.files.length,tr('Bestanden')],[doc.groups.length,tr('Onderdelen')],[s.done,tr('Goedgekeurd')],['+'+added+'  −'+removed,tr('Regels')]].map(([value,label])=>`<div><b>${value}</b><small>${label}</small></div>`).join('')}</div>
+      <div class="row">${skipped().length?button('resume',icon('rotate-ccw')+tr('Overgeslagen hervatten ({n})',{n:skipped().length}),'primary'):''}${button('begin',icon('play')+tr('Start review'),skipped().length?'outline':'primary',!s.open)}</div></div>
       <h3>${tr('Aandacht nodig')}</h3>${s.risks.map(r=>button(r.action,'<i class="risk-dot '+r.level+'"></i><span>'+esc(r.text)+'</span>'+icon('chevron-right'),'desk-row risk')).join('')||empty(tr('Geen open aandachtspunten gevonden.'))}
+      <div class="desk-metrics">${[[doc.files.length,tr('Bestanden')],[doc.groups.length,tr('Onderdelen')],[s.done,tr('Goedgekeurd')],['+'+added+'  −'+removed,tr('Regels')]].map(([value,label])=>`<div><b>${value}</b><small>${label}</small></div>`).join('')}</div>
       <h3>${tr('Aanbevolen volgorde')}</h3><small>${tr('Van datamodel en logica naar API, schermen en tests.')}</small>
       ${s.order.map((i,n)=>{const g=doc.groups[i];return row('go:'+g.ids[0],(n+1)+'. '+groupTitle(g),g.paths.join(' · '),chip(g.layer?.split(' · ').map(x=>tr(x)).join(' · ')||'Code'))}).join('')||empty(tr('Geen open onderdelen.'))}`
   }
@@ -192,6 +194,7 @@ export function createDesk({get,api,btn,icon,esc,message=esc,dialog,close,run,go
     const {doc,group,hunks}=get()
     if(key!=='confirm')op=null
     if(key==='go'){close();return go(a)}
+    if(key==='resume'){close();return resume(skipped())}
     if(key==='begin'){close();return begin(reviewSummary(doc).order)}
     if(key==='home')return page(key,home(doc))
     if(key==='external')return page('home',`<h2>${tr('Extern controleren')}</h2><p>${tr('Beoordeel deze bestanden in je Git-client of editor. Ze tellen apart mee in de voortgang.')}</p>`+doc.files.filter(f=>f.omitted).map(f=>'<article class="desk-card"><b>'+esc(f.path)+'</b><small>'+esc(tr(f.omitted))+'</small></article>').join(''))

@@ -102,7 +102,7 @@ test('transcript merges by item ID, preserves repeated questions, escapes text a
   const doc={messages:[{session:other,provider:'codex',assistantId:'3',contextIds:['two']}],files:[{path:'a.ts',hunks:[{id:'one'},{id:'two'}]}]}
   const links=conversationLinks(doc,'codex',latest,id)
   assert.equal(links.review,undefined)
-  assert.equal(links.links[0].kind,'Huidige diff')
+  assert.deepEqual(links.links[0],{kind:'Bestand genoemd',file:0,path:'a.ts'})
   const html=renderConversation(state,doc,'codex',id,{esc:s=>s.replaceAll('<','&lt;'),message:s=>s,icon:()=>'',name:s=>s,btn:()=>''})
   assert.doesNotMatch(html,/<img>|zonder diffkoppeling/)
   assert.match(html,/&lt;img>/)
@@ -259,4 +259,13 @@ test('line threads and busy-session replies are isolated, steerable and never re
   await assert.rejects(service.api('chat',{...data,edit:true}),/Bezet/)
   assert.equal(edits,1)
   await assert.rejects(service.api('chatImage',{...data,path:'../outside.png'}))
+})
+
+test('file mentions are folded separately from precise block links',()=>{
+  const doc={messages:[],files:['a.ts','b.ts'].map(path=>({path,hunks:[{id:'first'}]}))}
+  const messages=[{key:'one',role:'assistant',paths:['a.ts','b.ts'],text:'Kort antwoord'}]
+  const html=renderConversation({messages},doc,'codex','demo',{esc:s=>s,message:s=>s,icon:()=>'',name:s=>s,btn:(act,label)=>act+label})
+  assert.match(html,/chat-sources.*Verwijzingen \(2\)/)
+  assert.match(html,/conversationFile:1/)
+  assert.doesNotMatch(html,/conversationDiff:first/)
 })
